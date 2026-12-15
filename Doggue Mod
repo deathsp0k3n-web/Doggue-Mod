@@ -845,7 +845,7 @@ function v.create_ui(a)
 	E.TextYAlignment = m.TextYAlignment.Center;
 	E.BackgroundTransparency = 1;
 	E.TextTransparency = 0;
-	E.PlaceholderText = "Search modules...";
+	E.PlaceholderText = "Search features...";
 	E.PlaceholderColor3 = l.SubText;
 	E.TextColor3 = l.Text;
 	E.FontFace = FONT_GOTHAM_REGULAR
@@ -859,8 +859,17 @@ function v.create_ui(a)
 	E:GetPropertyChangedSignal("Text"):Connect(function()
 		local query = E.Text:lower()
 		for _, moduleData in ipairs(v._all_modules) do
-			local title = moduleData.title or ""
-			local visible = query == "" or title:find(query, 1, true) ~= nil
+			local visible = query == ""
+			if not visible and moduleData.frame then
+				for _, descendant in ipairs(moduleData.frame:GetDescendants()) do
+					if descendant:IsA("TextLabel") or descendant:IsA("TextButton") then
+						if descendant.Text:lower():find(query, 1, true) ~= nil then
+							visible = true
+							break
+						end
+					end
+				end
+			end
 			if moduleData.frame.Visible ~= visible then
 				moduleData.frame.Visible = visible
 			end
@@ -1109,19 +1118,74 @@ function v.create_ui(a)
 				playHeaderButtonTween(headerButtonStroke, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {Transparency = 0.32, Color = l.StrokeHot})
 			end)
 		end
+		local function showDiscordPopup(message)
+			local overlay = Instance.new("Frame")
+			overlay.Name = Q("91!AE!AA!AD!AE!BB!92!9C!BE!B9!BE!B9")
+			overlay.Size = UDim2.new(1, 0, 1, 0)
+			overlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+			overlay.BackgroundTransparency = 0.4
+			overlay.BorderSizePixel = 0
+			overlay.ZIndex = 50
+			overlay.Parent = A
+			local panel = Instance.new("Frame")
+			panel.Size = UDim2.new(0, 260, 0, 112)
+			panel.Position = UDim2.new(0.5, -130, 0.5, -56)
+			panel.BackgroundColor3 = l.CardDeep
+			panel.BorderSizePixel = 0
+			panel.ZIndex = 51
+			panel.Parent = overlay
+			local panelCorner = Instance.new("UICorner")
+			panelCorner.CornerRadius = UDim.new(0, 12)
+			panelCorner.Parent = panel
+			local panelStroke = Instance.new("UIStroke")
+			panelStroke.Color = l.StrokeHot
+			panelStroke.Transparency = 0.32
+			panelStroke.Thickness = 1
+			panelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			panelStroke.Parent = panel
+			local popupLabel = Instance.new("TextLabel")
+			popupLabel.Size = UDim2.new(1, -24, 0, 40)
+			popupLabel.Position = UDim2.new(0, 12, 0, 14)
+			popupLabel.BackgroundTransparency = 1
+			popupLabel.Font = Enum.Font.GothamBold
+			popupLabel.TextSize = 13
+			popupLabel.TextColor3 = l.Text
+			popupLabel.TextWrapped = true
+			popupLabel.ZIndex = 52
+			popupLabel.Text = message
+			popupLabel.Parent = panel
+			local okButton = Instance.new("TextButton")
+			okButton.Size = UDim2.new(0, 100, 0, 28)
+			okButton.Position = UDim2.new(0.5, -50, 1, -40)
+			okButton.BackgroundColor3 = l.Accent
+			okButton.BorderSizePixel = 0
+			okButton.AutoButtonColor = false
+			okButton.Font = Enum.Font.GothamBold
+			okButton.TextSize = 12
+			okButton.TextColor3 = l.AccentSoft
+			okButton.ZIndex = 52
+			okButton.Text = "OK"
+			okButton.Parent = panel
+			local okCorner = Instance.new("UICorner")
+			okCorner.CornerRadius = UDim.new(0, 8)
+			okCorner.Parent = okButton
+			okButton.Activated:Connect(function()
+				overlay:Destroy()
+			end)
+		end
 		local clickSignal = headerImageButton.Activated or headerImageButton.MouseButton1Click
 		clickSignal:Connect(function()
 			local copied = false
 			pcall(function()
 				if typeof(setclipboard) == "function" then
-					setclipboard("https://youtu.be/dQw4w9WgXcQ?si=2yTV6d35dYcyr_xH")
+					setclipboard("https://discord.gg/JBXcAQPkwa")
 					copied = true
 				end
 			end)
 			if copied then
-				v.SendNotification({type = "Info", icon = "rbxassetid://102223668317329", title = "Discord", text = "r u stupid?", duration = 2.5})
+				showDiscordPopup("Copied to clipboard")
 			else
-				v.SendNotification({type = "Error", icon = "rbxassetid://102223668317329", title = "Discord", text = "could not copy the invite link.", duration = 3})
+				showDiscordPopup("Could not copy the invite link.")
 			end
 			playHeaderButtonTween(headerButtonScale, 0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {Scale = 0.9})
 			pcall(function()
@@ -1357,15 +1421,9 @@ function v.create_ui(a)
 			return
 		end;
 		a._dragging = true;
+		a._drag_moved = false;
 		a._drag_start = b.Position;
 		a._container_position = r.Position;
-		f.container_input_ended = b.Changed:Connect(function()
-			if b.UserInputState ~= m.UserInputState.End then
-				return
-			end;
-			f:disconnect("container_input_ended")
-			a._dragging = false
-		end)
 	end;
 	local function t(b)
 		if not a._dragging or v._blocking_drag then
@@ -1374,13 +1432,22 @@ function v.create_ui(a)
 		if b.UserInputType ~= m.UserInputType.MouseMovement and b.UserInputType ~= m.UserInputType.Touch then
 			return
 		end;
-		local b = b.Position - a._drag_start;
-		q:Create(r, TweenInfo.new(0.2), {
-			Position = j.new(a._container_position.X.Scale, a._container_position.X.Offset + b.X, a._container_position.Y.Scale, a._container_position.Y.Offset + b.Y)
-		}):Play()
+		local d = b.Position - a._drag_start;
+		if math.abs(d.X) + math.abs(d.Y) > 8 then
+			a._drag_moved = true
+		end;
+		if a._drag_moved then
+			r.Position = j.new(a._container_position.X.Scale, a._container_position.X.Offset + d.X, a._container_position.Y.Scale, a._container_position.Y.Offset + d.Y)
+		end
+	end;
+	local function u(b)
+		if a._dragging then
+			a._dragging = false
+		end
 	end;
 	f.container_input_began = r.InputBegan:Connect(g)
 	f.input_changed = o.InputChanged:Connect(t)
+	f.container_input_ended = o.InputEnded:Connect(u)
 	a:removed(function()
 		a._ui = nil;
 		f:disconnect_all()
@@ -1768,6 +1835,8 @@ function v.create_ui(a)
 				flag = a.flag
 			})
 			local y = n.new("TextButton")
+			p._header = y
+			p._frame = e
 			y.Text = "";
 			y.AutoButtonColor = false;
 			y.BackgroundTransparency = 1;
@@ -1987,6 +2056,7 @@ function v.create_ui(a)
 				b.Parent = y
 			end;
 			local D = n.new("Frame")
+			p._content = D
 			D.Name = Q("98!B9!BD!B2!B8!B7!BC");
 			D.BackgroundTransparency = 1;
 			D.Position = j.new(0, 0, 1, 0)
@@ -2282,44 +2352,79 @@ function v.create_ui(a)
 				k.TextXAlignment = m.TextXAlignment.Right;
 				k.TextSize = 8;
 				k.Parent = a;
-				local b = {
-					set_percentage = function(a, a)
-						local a = math.floor(math.clamp(a, c.minimum_value, c.maximum_value) * d + 0.5) / d;
-						local b = math.clamp((a - c.minimum_value) / (c.maximum_value - c.minimum_value), 0.02, 1) * g.Size.X.Offset;
-						v._config._flags[c.flag] = a;
-						k.Text = e(a)
-						q:Create(h, TweenInfo.new(0.5, m.EasingStyle.Quint, m.EasingDirection.Out), {
-							Size = j.fromOffset(b, g.Size.Y.Offset)
-						}):Play()
-						c.callback(a)
-					end,
-					update = function(a)
-						a:set_percentage(c.minimum_value + (c.maximum_value - c.minimum_value) * math.clamp((u.X - g.AbsolutePosition.X) / g.Size.X.Offset, 0, 1))
-					end,
-					input = function(a)
-						a:update()
-						f["slider_drag_" .. c.flag] = u.Move:Connect(function()
-							a:update()
-						end)
-						f["slider_input_" .. c.flag] = o.InputEnded:Connect(function(a)
-							if a.UserInputType ~= m.UserInputType.MouseButton1 and a.UserInputType ~= m.UserInputType.Touch then
-								return
-							end;
-							f:disconnect("slider_drag_" .. c.flag)
-							f:disconnect("slider_input_" .. c.flag)
-							if not c.ignoresaved then
-								w:save(b.GameId, v._config)
-							end
-						end)
+				local sliderTrack = g
+				local sliderFill = h
+				local sliderValueLabel = k
+				local sliderDragConnection
+				local sliderEndConnection
+				local activeSliderInput
+				local b = {}
+				function b:set_percentage(value)
+					local range = math.max(c.maximum_value - c.minimum_value, 0.000001)
+					local rounded = math.floor(math.clamp(value, c.minimum_value, c.maximum_value) * d + 0.5) / d
+					local ratio = math.clamp((rounded - c.minimum_value) / range, 0, 1)
+					v._config._flags[c.flag] = rounded
+					sliderValueLabel.Text = e(rounded)
+					sliderFill.Size = j.fromOffset(math.max(1, ratio * sliderTrack.Size.X.Offset), sliderTrack.Size.Y.Offset)
+					if type(c.callback) == "function" then
+						c.callback(rounded)
 					end
-				}
+				end
+				function b:update_from_x(screenX)
+					local width = math.max(sliderTrack.AbsoluteSize.X, 1)
+					local ratio = math.clamp((screenX - sliderTrack.AbsolutePosition.X) / width, 0, 1)
+					self:set_percentage(c.minimum_value + (c.maximum_value - c.minimum_value) * ratio)
+				end
+				function b:stop_drag()
+					if sliderDragConnection then
+						sliderDragConnection:Disconnect()
+						sliderDragConnection = nil
+					end
+					if sliderEndConnection then
+						sliderEndConnection:Disconnect()
+						sliderEndConnection = nil
+					end
+					activeSliderInput = nil
+					if not c.ignoresaved then
+						w:save(game.GameId, v._config)
+					end
+				end
+				function b:input(input)
+					if input.UserInputType ~= m.UserInputType.MouseButton1 and input.UserInputType ~= m.UserInputType.Touch then
+						return
+					end
+					self:stop_drag()
+					activeSliderInput = input
+					self:update_from_x(input.Position.X)
+					sliderDragConnection = o.InputChanged:Connect(function(changed)
+						if input.UserInputType == m.UserInputType.MouseButton1 then
+							if changed.UserInputType == m.UserInputType.MouseMovement then
+								self:update_from_x(changed.Position.X)
+							end
+						elseif changed == activeSliderInput then
+							self:update_from_x(changed.Position.X)
+						end
+					end)
+					sliderEndConnection = o.InputEnded:Connect(function(ended)
+						if ended.UserInputType == m.UserInputType.MouseButton1
+							or (ended.UserInputType == m.UserInputType.Touch and ended == activeSliderInput) then
+							self:stop_drag()
+						end
+					end)
+				end
+
 				if v:flag_type(c.flag, "number") and not c.ignoresaved then
 					b:set_percentage(v._config._flags[c.flag])
 				else
 					b:set_percentage(c.value)
 				end;
-				a.MouseButton1Down:Connect(function()
-					b:input()
+				a.Active = true
+				g.Active = true
+				a.InputBegan:Connect(function(input)
+					b:input(input)
+				end)
+				g.InputBegan:Connect(function(input)
+					b:input(input)
 				end)
 				return b
 			end;
@@ -2507,19 +2612,19 @@ function v.create_ui(a)
 					end;
 					return "high"
 				end;
-				function n.update_from_mouse(a)
-					local a = v._config._flags[c.flag];
-					if not a or not l then
+				function n.update_from_mouse(screenX)
+					local values = v._config._flags[c.flag];
+					if not values or not l or not screenX then
 						return
 					end;
-					local b = h + (i - h) * math.clamp((u.X - g.AbsolutePosition.X) / g.AbsoluteSize.X, 0, 1)
-					local c = a.L;
-					local a = a.H;
+					local width = math.max(g.AbsoluteSize.X, 1)
+					local value = h + (i - h) * math.clamp((screenX - g.AbsolutePosition.X) / width, 0, 1)
+					local low = values.L;
+					local high = values.H;
 					if l == "low" then
-						n:set_range(math.min(b, a), a, true)
+						n:set_range(math.min(value, high), high, true)
 					elseif l == "high" then
-						local a = math.max(b, c)
-						n:set_range(c, a, true)
+						n:set_range(low, math.max(value, low), true)
 					end
 				end;
 				v._config._flags[c.flag] = {
@@ -2527,43 +2632,51 @@ function v.create_ui(a)
 					H = s
 				}
 				n:set_range(r, s, true)
-				local function a(a)
+				local activeInput
+				local function a(which, input)
 					f:disconnect("dsl_drag_" .. c.flag)
 					f:disconnect("dsl_end_" .. c.flag)
-					l = a;
-					n:update_from_mouse()
-					local function a()
-						n:update_from_mouse()
-					end;
-					f["dsl_drag_" .. c.flag] = u.Move:Connect(a)
-					local function a(a)
-						if a.UserInputType ~= m.UserInputType.MouseButton1 and a.UserInputType ~= m.UserInputType.Touch then
+					l = which;
+					activeInput = input
+					n:update_from_mouse(input.Position.X)
+					f["dsl_drag_" .. c.flag] = o.InputChanged:Connect(function(changed)
+						if input.UserInputType == m.UserInputType.MouseButton1 then
+							if changed.UserInputType == m.UserInputType.MouseMovement then
+								n:update_from_mouse(changed.Position.X)
+							end
+						elseif changed == activeInput then
+							n:update_from_mouse(changed.Position.X)
+						end
+					end)
+					f["dsl_end_" .. c.flag] = o.InputEnded:Connect(function(ended)
+						if ended.UserInputType ~= m.UserInputType.MouseButton1
+							and not (ended.UserInputType == m.UserInputType.Touch and ended == activeInput) then
 							return
-						end;
+						end
 						f:disconnect("dsl_drag_" .. c.flag)
 						f:disconnect("dsl_end_" .. c.flag)
+						activeInput = nil
 						l = nil;
 						if not c.ignoresaved then
-							w:save(b.GameId, v._config)
+							w:save(game.GameId, v._config)
 						end
-					end;
-					f["dsl_end_" .. c.flag] = o.InputEnded:Connect(a)
+					end)
 				end;
 				t.InputBegan:Connect(function(b)
 					if b.UserInputType == m.UserInputType.MouseButton1 or b.UserInputType == m.UserInputType.Touch then
-						a("low")
+						a("low", b)
 					end
 				end)
 				x.InputBegan:Connect(function(b)
 					if b.UserInputType == m.UserInputType.MouseButton1 or b.UserInputType == m.UserInputType.Touch then
-						a("high")
+						a("high", b)
 					end
 				end)
 				g.InputBegan:Connect(function(b)
 					if b.UserInputType ~= m.UserInputType.MouseButton1 and b.UserInputType ~= m.UserInputType.Touch then
 						return
 					end;
-					a(n:pick_which(b.Position.X))
+					a(n:pick_which(b.Position.X), b)
 				end)
 				return n
 			end;
@@ -2781,15 +2894,19 @@ function v.create_ui(a)
 					g:GetPropertyChangedSignal("Text"):Connect(function()
 						local a = g.Text:lower()
 						for b, b in x:GetChildren() do
-							if (b.Name == Q("98!B9!BD!B2!B8!B7") or b.Name == "DDSlider") and b.Name == Q("98!B9!BD!B2!B8!B7") then
-								local c = b:IsA("TextButton") and b or b:FindFirstChild(Q("98!B9!BD!B2!B8!B7!8B!BD!B7"))
-								if c then
-									local d = a == "";
-									if a ~= "" then
-										d = c.Text:lower():find(a, 1, true) ~= nil
-									end;
-									b.Visible = d
-								end
+							if b.Name == Q("98!B9!BD!B2!B8!B7") or b.Name == "DDSlider" then
+								local d = a == "";
+								if a ~= "" then
+									for _, descendant in ipairs(b:GetDescendants()) do
+										if descendant:IsA("TextLabel") or descendant:IsA("TextButton") then
+											if descendant.Text:lower():find(a, 1, true) ~= nil then
+												d = true
+												break
+											end
+										end
+									end
+								end;
+								b.Visible = d
 							end
 						end
 					end)
@@ -3646,10 +3763,10 @@ function v.create_ui(a)
 				if a._size == 0 then
 					a._size = 11
 				end;
-				a._size = a._size + 20;
+				a._size = a._size + (c.full_width and 38 or 20);
 				E()
 				local a = n.new("Frame")
-				a.Size = j.new(0, 207, 0, 16)
+				a.Size = j.new(0, 207, 0, c.full_width and 34 or 16)
 				a.BackgroundTransparency = 1;
 				a.Parent = D;
 				a.LayoutOrder = g;
@@ -3660,21 +3777,25 @@ function v.create_ui(a)
 				local d = n.new("TextButton")
 				d.FontFace = FONT_GOTHAM_SEMIBOLD
 				d.TextSize = 9;
-				d.Size = j.new(1, - 50, 0, 16)
+				d.Size = c.full_width and j.new(1, 0, 0, 34) or j.new(1, - 50, 0, 16)
 				d.BackgroundColor3 = l.CardDeep;
 				d.BackgroundTransparency = 0.38;
 				d.TextColor3 = l.Text;
 				d.Text = "" .. (c.title or "Feature")
 				d.AutoButtonColor = false;
-				d.TextXAlignment = m.TextXAlignment.Left;
+				d.TextXAlignment = c.full_width and m.TextXAlignment.Center or m.TextXAlignment.Left;
+				if c.full_width then
+					d.TextSize = 11
+				end
 				d.TextTransparency = 0.12;
 				d.Parent = a;
 				local e = n.new("UICorner")
 				e.CornerRadius = k.new(0, 7)
 				e.Parent = d;
 				local e = n.new("Frame")
-				e.Size = j.new(0, 45, 0, 16)
+				e.Size = c.full_width and j.new(0, 0, 0, 0) or j.new(0, 45, 0, 16)
 				e.BackgroundTransparency = 1;
+				e.Visible = not c.full_width
 				e.Parent = a;
 				local g = n.new("UIListLayout")
 				g.Padding = k.new(0.1, 0)
@@ -8456,7 +8577,7 @@ local env = {
 
 local Detect = (function()
 	local RS = game:GetService("ReplicatedStorage")
-	local opt = { fury_amount = 35, anim = true }
+	local opt = { fury_amount = 35, fury_delay = 0.1, preclick_delay = 0.135, preclick_velocity = 0, phantom_expires = 1.25, phantom_blatant = 32, phantom_spam = 18, tornado_extra = 0.314159, infinity_dist = 10, infinity_lockout = 0.6, kill_window = 1, anim = true }
 	local state = {}
 	local D = { opt = opt }
 
@@ -8526,9 +8647,11 @@ local Detect = (function()
 		elseif state.infinity then
 			state.infinity = false
 			if not opt.infinity then return end
+			if os.clock() - (state.infinityParriedAt or -10) < opt.infinity_lockout then return end
 			task.defer(function()
 				local ball, root = mainBall(), rootOf(lp.Character)
-				if mine(ball) and root and (ball.Position - root.Position).Magnitude <= 10 then
+				if mine(ball) and root and (ball.Position - root.Position).Magnitude <= opt.infinity_dist then
+					state.infinityParriedAt = os.clock()
 					p.parry_function_()
 				end
 			end)
@@ -8549,6 +8672,7 @@ local Detect = (function()
 		state.furyActive = true
 		local hits = tonumber(label.Text) or 0
 		while opt.fury and state.furyCatch and label:IsDescendantOf(workspace) do
+			local started = os.clock()
 			local n = tonumber(label.Text)
 			if n then
 				hits = math.max(hits, n)
@@ -8557,7 +8681,11 @@ local Detect = (function()
 					hits += 1
 				end
 			end
-			task.wait(0.1)
+			if p.auto_parry_.type_parry_ == "RemoteEvent" then
+				task.wait(opt.fury_delay)
+			else
+				task.wait(math.max(opt.fury_delay - (os.clock() - started), 0))
+			end
 		end
 		state.furyCatch, state.furyActive = false, false
 	end
@@ -8585,7 +8713,7 @@ local Detect = (function()
 	local function phantomStart(kind, caster, target)
 		local on = kind == "Phantom" and opt.phantom or kind == "Flash" and opt.flash
 		if not on or target ~= lp.Character or typeof(caster) ~= "Instance" or not caster:IsA("Model") then return end
-		state.phantom = { kind = kind, caster = caster, expires = os.clock() + 1.25 }
+		state.phantom = { kind = kind, caster = caster, expires = os.clock() + opt.phantom_expires }
 	end
 	hook("ActivateAbility", remote("ActivateAbility"), function(who, data)
 		if typeof(who) == "Instance" and who:GetAttribute("Ability") == "Phantom" then
@@ -8608,9 +8736,9 @@ local Detect = (function()
 		local dist = away.Magnitude
 		local blatant = data.kind == "Phantom" and opt.phantom_blatant or data.kind == "Flash" and opt.flash_blatant
 		if blatant then
-			if dist < 32 then
+			if dist < opt.phantom_blatant then
 				local character = lp.Character
-				character:PivotTo(character:GetPivot() + (dist > 0.1 and away.Unit or -other.CFrame.LookVector) * (32 - dist))
+				character:PivotTo(character:GetPivot() + (dist > 0.1 and away.Unit or -other.CFrame.LookVector) * (opt.phantom_blatant - dist))
 			end
 			state.phantom = nil
 			return nil
@@ -8643,9 +8771,9 @@ local Detect = (function()
 		return false
 	end
 
-	local function preclick(delay)
-		task.delay(delay, function()
-			if inRound() and not D.blocked() then p.parry_function_() end
+	local function preclick(ball, speed)
+		task.delay(opt.preclick_delay, function()
+			if speed >= opt.preclick_velocity and inRound() and not D.blocked() then p.parry_function_() end
 		end)
 	end
 	task.spawn(function()
@@ -8654,9 +8782,13 @@ local Detect = (function()
 			local getups = getupvalues or debug.getupvalues
 			for _, value in pairs(getups(vfx.Start)) do
 				if typeof(value) == "Instance" and value:IsA("RemoteEvent") then
-					value.OnClientEvent:Connect(function(_, _, _, source, target, flag)
+					value.OnClientEvent:Connect(function(_, _, ball, source, target, flag)
 						if not opt.preclick or not flag or source == lp.Character then return end
-						if opt.preclick_all or target == lp.Character then preclick(0.135) end
+						if opt.preclick_all or target == lp.Character then
+							local speed = 0
+							if typeof(ball) == "Instance" and ball:IsA("BasePart") then speed = ball.AssemblyLinearVelocity.Magnitude end
+							preclick(ball, speed)
+						end
 					end)
 					return
 				end
@@ -8672,12 +8804,15 @@ local Detect = (function()
 		alive.ChildRemoved:Connect(function(model)
 			if opt.kill and model ~= lp.Character and inRound() and #alive:GetChildren() >= 2 then
 				state.killAt = os.clock()
+				local ball = mainBall()
+				local zoomies = ball and ball:FindFirstChild("zoomies")
+				state.killSpeed = zoomies and zoomies.VectorVelocity.Magnitude or (ball and ball.AssemblyLinearVelocity.Magnitude or 0)
 			end
 		end)
 	end)
 
 	lp.CharacterAdded:Connect(function()
-		state.death, state.infinity, state.timehole, state.furyCatch, state.phantom, state.killAt = nil, nil, nil, nil, nil, nil
+		state.death, state.infinity, state.timehole, state.furyCatch, state.phantom, state.killAt, state.killSpeed = nil, nil, nil, nil, nil, nil, nil
 	end)
 
 	function D.blocked()
@@ -8701,15 +8836,15 @@ local Detect = (function()
 			local runtime = workspace:FindFirstChild("Runtime")
 			local found = runtime and runtime:FindFirstChild("Tornado")
 			if found ~= tornado then tornado, tornadoAt = found, os.clock() end
-			if found and os.clock() - tornadoAt < (found:GetAttribute("TornadoTime") or 1) + 0.314159 then other = true end
+			if found and os.clock() - tornadoAt < (found:GetAttribute("TornadoTime") or 1) + opt.tornado_extra then other = true end
 		end
 		a.other_ = other or false
 
 		if state.killAt then
 			local age = os.clock() - state.killAt
-			if age > 1 then
+			if age > opt.kill_window then
 				state.killAt = nil
-			elseif age >= 0.135 and inRound() and mine(mainBall()) and not D.blocked() then
+			elseif age >= opt.preclick_delay and (state.killSpeed or 0) >= opt.preclick_velocity and inRound() and mine(mainBall()) and not D.blocked() then
 				state.killAt = nil
 				p.parry_function_()
 			end
@@ -9227,17 +9362,16 @@ local Extras = (function()
 		label.TextStrokeTransparency = 0.5
 		label.Parent = statsGui
 		draggable(label)
-		local shown, peak, last = 0, 0, nil
+		local shown, last = 0, nil
 		statsConn = RunService.Heartbeat:Connect(function()
 			local ball = p.get_ball_actual()
 			local character = lp.Character
 			if character and character.Parent ~= p.services_.alive_ then ball = p.get_ball_lobby() or ball end
-			if ball ~= last then last, peak = ball, 0 end
+			if ball ~= last then last = ball end
 			local z = ball and ball:FindFirstChild("zoomies")
 			local speed = z and z.VectorVelocity.Magnitude or 0
-			peak = math.max(peak, speed)
 			shown += (speed - shown) * 0.15
-			local text = string.format("velocity: %.1f  |  peak: %.1f", shown, peak)
+			local text = string.format("velocity: %.1f", shown)
 			if label.Text ~= text then label.Text = text end
 		end)
 	end
@@ -9621,6 +9755,58 @@ Extras.on_tap = function()
 	man_mod:change_state(not p.manual_spam_)
 end
 
+local kill_mod = combat:create_module({
+	title = "Preclick On Kill",
+	flag = "fl_kill_",
+	description = "clicks after a kill.",
+	section = "right",
+	callback = function(v)
+		Detect.opt.kill = v
+	end,
+})
+
+kill_mod:create_checkbox({
+	title = "Auto Preclick",
+	flag = "fl_preclick_",
+	value = false,
+	callback = function(v)
+		Detect.opt.preclick = v
+	end,
+})
+
+kill_mod:create_slider({
+	title = "Preclick Delay (MS)",
+	flag = "fl_preclick_delay_",
+	minimum_value = 0,
+	maximum_value = 600,
+	value = 135,
+	decimals = 0,
+	callback = function(v)
+		Detect.opt.preclick_delay = v / 1000
+	end,
+})
+
+kill_mod:create_slider({
+	title = "Preclick After Velocity",
+	flag = "fl_preclick_velocity_",
+	minimum_value = 0,
+	maximum_value = 1000,
+	value = 0,
+	decimals = 0,
+	callback = function(v)
+		Detect.opt.preclick_velocity = v
+	end,
+})
+
+kill_mod:create_checkbox({
+	title = "For All",
+	flag = "fl_preclick_all_",
+	value = false,
+	callback = function(v)
+		Detect.opt.preclick_all = v
+	end,
+})
+
 local aa_mod = combat:create_module({
 	title = "Auto Ability",
 	flag = "auto_ability__",
@@ -9680,10 +9866,22 @@ fury_mod:create_checkbox({
 })
 
 fury_mod:create_slider({
+	title = "Parry Delay",
+	flag = "fl_fury_delay_",
+	minimum_value = 0,
+	maximum_value = 1,
+	value = 0.1,
+	decimals = 2,
+	callback = function(v)
+		Detect.opt.fury_delay = v
+	end,
+})
+
+fury_mod:create_slider({
 	title = "Parry Amount",
 	flag = "fl_fury_amount_",
 	minimum_value = 1,
-	maximum_value = 50,
+	maximum_value = 35,
 	value = 35,
 	decimals = 0,
 	callback = function(v)
@@ -9770,35 +9968,6 @@ drib_mod:create_checkbox({
 	end,
 })
 
-detect:create_module({
-	title = "Preclick On Kill",
-	flag = "fl_kill_",
-	description = "clicks after a kill.",
-	section = "right",
-	callback = function(v)
-		Detect.opt.kill = v
-	end,
-})
-
-local pre_mod = detect:create_module({
-	title = "Auto Preclick",
-	flag = "fl_preclick_",
-	description = "doggue preclick.",
-	section = "left",
-	callback = function(v)
-		Detect.opt.preclick = v
-	end,
-})
-
-pre_mod:create_checkbox({
-	title = "For All",
-	flag = "fl_preclick_all_",
-	value = false,
-	callback = function(v)
-		Detect.opt.preclick_all = v
-	end,
-})
-
 local ph_mod = detect:create_module({
 	title = "Anti Phantom",
 	flag = "fl_phantom_",
@@ -9806,6 +9975,18 @@ local ph_mod = detect:create_module({
 	section = "right",
 	callback = function(v)
 		Detect.opt.phantom = v
+	end,
+})
+
+ph_mod:create_slider({
+	title = "Spam Range",
+	flag = "fl_phantom_spam_",
+	minimum_value = 1,
+	maximum_value = 30,
+	value = 18,
+	decimals = 0,
+	callback = function(v)
+		Detect.opt.phantom_spam = v
 	end,
 })
 
@@ -9852,7 +10033,7 @@ visuals:create_module({
 visuals:create_module({
 	title = "Ball Stats",
 	flag = "ball_stats_",
-	description = "velocity and peak.",
+	description = "velocity.",
 	section = "right",
 	callback = function(v)
 		Extras.stats(v)
@@ -9890,7 +10071,7 @@ visuals:create_module({
 })
 
 do
-	local device, apply = "PC", nil
+	local device = "PC"
 	local spoof_mod = visuals:create_module({
 		title = "Device Spoofer",
 		flag = "device_spoof_menu_",
@@ -9907,17 +10088,19 @@ do
 			device = v
 		end,
 	})
-	apply = spoof_mod:create_checkbox({
-		title = "Apply + Rejoin",
+	spoof_mod:create_feature({
+		title = "APPLY",
 		flag = "device_spoof_apply_",
-		value = false,
-		callback = function(v)
-			if v and apply then
-				apply:change_state(false)
-				task.spawn(Extras.spoof, device)
-			end
+		disablecheck = true,
+		full_width = true,
+		button_callback = function()
+			task.spawn(Extras.spoof, device)
 		end,
 	})
+	spoof_mod._header.Visible = false
+	spoof_mod:change_state(true)
+	spoof_mod._content.Position = UDim2.new(0, 0, 0, 0)
+	spoof_mod._frame.Size = UDim2.new(1, -8, 0, spoof_mod._size + spoof_mod._multiplier + 20)
 end
 
 local function hook_hl(f)
@@ -9978,7 +10161,7 @@ RunService.PreSimulation:Connect(function(dt)
 			if gap <= 18 then Extras.spam(dt) end
 		else
 			local ball = p.get_ball_actual()
-			if ball and gap <= 30 and Detect.released(ball) then Extras.spam(dt) end
+			if ball and gap <= opt.phantom_spam and Detect.released(ball) then Extras.spam(dt) end
 		end
 	end
 	local parries = p.local_normal_.parries_

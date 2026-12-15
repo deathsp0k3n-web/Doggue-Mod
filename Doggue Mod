@@ -8190,9 +8190,7 @@ local p = {
 		enabled_ = false,
 		multiplier_spam_ = 10,
 		parries_spam_ = 3,
-		-- max seconds between two returns from the same opponent
 		clash_gap_ = 0.6,
-		-- max studs to that opponent and to the ball: autospam ONLY when close
 		clash_range_ = 25,
 		clash_count_ = 0,
 		last_return_ = 0,
@@ -8270,29 +8268,45 @@ function p.get_curve_actual(b)
 	return p.doggue_ ~= nil and p.doggue_.is_curving(b)
 end
 
+local _getLookTarget
 function p.get_curve_type()
 	local cam = workspace.CurrentCamera
-	local cf = cam and cam.CFrame or CFrame.new()
+	local baseCF = cam and cam.CFrame or CFrame.new()
 	local m = p.auto_parry_.curve_type_
-	if m == "Backwards" then
-		cf = cf * CFrame.Angles(0, math.pi, 0)
-	elseif m == "High" then
-		cf = cf * CFrame.Angles(math.rad(65), 0, 0)
-	elseif m == "Down" then
-		cf = cf * CFrame.Angles(math.rad(-65), 0, 0)
-	elseif m == "Left" then
-		cf = cf * CFrame.Angles(0, math.rad(75), 0)
-	elseif m == "Right" then
-		cf = cf * CFrame.Angles(0, math.rad(-75), 0)
-	elseif m == "Random" then
-		cf = cf * CFrame.Angles(math.rad(math.random(-60, 60)), math.rad(math.random(-180, 180)), 0)
+	if m == "High" then m = "Upwards" p.auto_parry_.curve_type_ = m
+	elseif m == "LocalPlayer" then m = "Dot" p.auto_parry_.curve_type_ = m
+	elseif m == "Normal" or m == "Speed" then m = "Camera" p.auto_parry_.curve_type_ = m
 	end
-	local ml = UIS:GetMouseLocation()
-	return { cf, {}, { ml.X, ml.Y } }
+	local targets, aim = {}, { UIS:GetMouseLocation().X, UIS:GetMouseLocation().Y }
+	local dotDir = nil
+	if _getLookTarget then
+		local ok, d, t, a = pcall(_getLookTarget)
+		if ok and d then dotDir = d end
+		if ok and type(t) == "table" then targets = t end
+		if ok and type(a) == "table" then aim = a end
+	end
+	local cf = baseCF
+	if m == "Dot" then
+		cf = dotDir or baseCF
+	elseif m == "Backwards" then
+		cf = baseCF * CFrame.Angles(0, math.pi, 0)
+	elseif m == "Upwards" then
+		cf = baseCF * CFrame.Angles(math.rad(65), 0, 0)
+	elseif m == "Down" then
+		cf = baseCF * CFrame.Angles(math.rad(-65), 0, 0)
+	elseif m == "Left" then
+		cf = baseCF * CFrame.Angles(0, math.rad(75), 0)
+	elseif m == "Right" then
+		cf = baseCF * CFrame.Angles(0, math.rad(-75), 0)
+	elseif m == "Random" then
+		cf = baseCF * CFrame.Angles(math.rad(math.random(-60, 60)), math.rad(math.random(-180, 180)), 0)
+	else
+		cf = baseCF
+	end
+	return { cf, targets, aim }
 end
 
 
--- NEW REMOTE from remote.lua - resolved ONCE, cached, no per-parry scan, no lag
 local _PRY_MAP, _PRY_READY = nil, false
 local function _resolvePRY()
     if _PRY_READY then return _PRY_MAP ~= nil end
@@ -8318,11 +8332,8 @@ local function _resolvePRY()
 end
 task.spawn(_resolvePRY)
 
--- Ball goes to whoever/whatever you are looking at - aim logic
--- Aim = real mouse (touch = screen centre). Targets = every entity (Name -> screen pos).
--- Direction = CFrame.lookAt(camera, closest entity to mouse). No closest = Camera.CFrame.
 local _AliveCache, _DeadCache = nil, nil
-local function _getLookTarget()
+_getLookTarget = function()
     local Camera = workspace.CurrentCamera
     if not Camera then return nil, {}, {0, 0} end
     local MousePos
@@ -8381,12 +8392,16 @@ end
 local _lookAt, _lookD, _lookT, _lookA = 0, nil, nil, nil
 local function _fireNewParry(Duration, Direction, Targets, Aim)
     if not _resolvePRY() then return false end
-    local now = os.clock()
-    if now - _lookAt > 0.004 then
-        local ok, D, T, A = pcall(_getLookTarget)
-        if ok and D then _lookAt, _lookD, _lookT, _lookA = now, D, T, A end
+    if not Targets or next(Targets) == nil then
+        local now = os.clock()
+        if now - _lookAt > 0.004 then
+            local ok, D, T, A = pcall(_getLookTarget)
+            if ok and D then _lookAt, _lookD, _lookT, _lookA = now, D, T, A end
+        end
+        if _lookT then Targets = _lookT end
+        if _lookA then Aim = _lookA end
     end
-    if _lookD then Direction, Targets, Aim = _lookD, _lookT, _lookA end
+    if not Direction and _lookD then Direction = _lookD end
     local Map = _PRY_MAP
     local Order, Key1, Key2, Remote = Map[1], Map[3], Map[4], Map[13]
     local GetKey, Encode1, Encode2, Hmac, Message = Map[2], Map[5], Map[6], Map[7], Map[8]
@@ -8441,7 +8456,7 @@ local env = {
 
 local Detect = (function()
 	local RS = game:GetService("ReplicatedStorage")
-	local opt = { fury_amount = 35 }
+	local opt = { fury_amount = 35, anim = true }
 	local state = {}
 	local D = { opt = opt }
 
@@ -8480,7 +8495,6 @@ local Detect = (function()
 		return character ~= nil and character.Parent == p.services_.alive_
 	end
 
-	-- death slash
 	local function minigame()
 		local gui = lp.PlayerGui:WaitForChild("DeathSlashTimer", 3)
 		local frame = gui and gui:FindFirstChild("Frame")
@@ -8506,7 +8520,6 @@ local Detect = (function()
 		if state.death and not was and opt.death and opt.minigame then task.spawn(minigame) end
 	end)
 
-	-- infinity
 	hook("InfinityBall", remote("InfinityBall"), function(_, active)
 		if active then
 			if equipped("Infinity") then state.infinity = true end
@@ -8522,7 +8535,6 @@ local Detect = (function()
 		end
 	end)
 
-	-- time hole
 	hook("TimeHoleActivate", net("RE/TimeHoleActivate"), function(who)
 		if who == lp or who == lp.Name then state.timehole = true end
 	end)
@@ -8530,7 +8542,6 @@ local Detect = (function()
 		state.timehole = false
 	end)
 
-	-- slashes of fury
 	local function furyRun(counter)
 		if not opt.fury or not state.furyCatch or state.furyActive then return end
 		local label = counter:FindFirstChildOfClass("TextLabel") or counter:WaitForChild("TextLabel", 1)
@@ -8571,7 +8582,6 @@ local Detect = (function()
 		if ok and ready and mainBall() then state.furyCatch = true end
 	end)
 
-	-- anti phantom / anti flash counter
 	local function phantomStart(kind, caster, target)
 		local on = kind == "Phantom" and opt.phantom or kind == "Flash" and opt.flash
 		if not on or target ~= lp.Character or typeof(caster) ~= "Instance" or not caster:IsA("Model") then return end
@@ -8620,7 +8630,6 @@ local Detect = (function()
 		return data.released == true
 	end
 
-	-- freeze / dribble
 	function D.frozen(ball)
 		return opt.freeze and ball:GetAttribute("Frozen") == true
 	end
@@ -8634,7 +8643,6 @@ local Detect = (function()
 		return false
 	end
 
-	-- Doggue auto preclick
 	local function preclick(delay)
 		task.delay(delay, function()
 			if inRound() and not D.blocked() then p.parry_function_() end
@@ -8658,7 +8666,6 @@ local Detect = (function()
 		if not ok then warn("[Doggue] auto preclick unavailable: " .. tostring(err)) end
 	end)
 
-	-- preclick on kill
 	task.spawn(function()
 		local alive = workspace:WaitForChild("Alive", 30)
 		if not alive then return end
@@ -8709,11 +8716,8 @@ local Detect = (function()
 		end
 	end
 
-	-- Doggue anim fix
-	local swords, lastAnim = {}, 0
-	function D.anim()
-		if not opt.anim or os.clock() - lastAnim < 0.2 then return end
-		lastAnim = os.clock()
+	local swords, lastAnim, lastAnimSpam = {}, 0, 0
+	local function runAnim()
 		task.spawn(function()
 			local ok, err = pcall(function()
 				local character = lp.Character
@@ -8743,14 +8747,26 @@ local Detect = (function()
 			if not ok then warn("[Doggue] anim fix: " .. tostring(err)) end
 		end)
 	end
+	function D.anim()
+		if os.clock() - lastAnim < 0.2 then return end
+		lastAnim = os.clock()
+		runAnim()
+	end
+	function D.anim_spam()
+		if os.clock() - lastAnimSpam < 0.2 then return end
+		lastAnimSpam = os.clock()
+		runAnim()
+	end
 
 	return D
 end)()
+p.anim_fix_ = Detect.anim
+p.anim_fix_spam_ = Detect.anim_spam
 
 local Doggue = (function()
 	local CONFIG = {
-		PARRY_RANGE = 0, -- extra studs, Doggue slider 0..10
-		LOCKOUT = 0.6, -- seconds before the same target can be parried again
+		PARRY_RANGE = 0,
+		LOCKOUT = 0.6,
 	}
 	local states = setmetatable({}, { __mode = "k" })
 	local queued = false
@@ -8778,7 +8794,6 @@ local Doggue = (function()
 		local v = ball:GetAttribute("Velocity")
 		return typeof(v) == "Vector3" and v or Vector3.zero
 	end
-	-- vector from the named player to me
 	local function fromPlayer(name)
 		local alive = p.services_.alive_
 		local mine = rootOf(lp.Character)
@@ -8862,7 +8877,6 @@ local Doggue = (function()
 		return s
 	end
 
-	-- Doggue "backwards" anti curve: compares against the pre-target velocity and the thrower line
 	local function backwardsCurve(ball, s, vel, speed, multi)
 		local source, dir, from = s.source, s.sourceDir, ball:GetAttribute("from")
 		if multi and (not source or not dir) and type(from) == "string" and from ~= "" and from ~= lp.Name then
@@ -8902,7 +8916,6 @@ local Doggue = (function()
 		return curved
 	end
 
-	-- Doggue main anti curve. cos = heading toward me (1 = straight at me)
 	local function headingCurve(s, vel, speed, offset, dist, pingSec, now)
 		local cos = offset:Dot(vel) / (dist * speed)
 		local reach = 15 - math.min(dist / 1000, 15) + 7 * math.max(cos, 0) + math.min(speed / 100, 40)
@@ -8931,7 +8944,6 @@ local Doggue = (function()
 			or headingCurve(s, vel, speed, offset, dist, pingSec, now)
 	end
 
-	-- Doggue parry distance. accuracy 1..100
 	local function parryDistance(ball, root, dist, speed, pingMs, accuracy, multi, dribble)
 		local pingSec = pingMs / 1000
 		local base = math.clamp(pingMs / 10, 10, 16.7)
@@ -9048,7 +9060,6 @@ local Doggue = (function()
 		end
 	end
 
-	-- keep reference velocities current even while nothing targets me
 	local function watch()
 		local character = lp.Character
 		if not character then return end
@@ -9153,7 +9164,7 @@ local Extras = (function()
 		buttonGui.Enabled = v
 	end
 
-	local MANUAL = { RATE = 360, MAX_PER_FRAME = 8 } -- parries per second, untuned
+	local MANUAL = { RATE = 360, MAX_PER_FRAME = 8 }
 	local carry = 0
 	function E.spam(dt)
 		carry = math.min(carry + math.min(dt, 1 / 15) * MANUAL.RATE, MANUAL.MAX_PER_FRAME)
@@ -9231,7 +9242,6 @@ local Extras = (function()
 		end)
 	end
 
-	-- ability names over heads
 	local espFolder, espConn
 	local function abilityName(player, character)
 		for _, holder in ipairs({ player, character }) do
@@ -9297,7 +9307,6 @@ local Extras = (function()
 		end)
 	end
 
-	-- headless / korblox (client side only)
 	local wanted = { head = false, leg = false }
 	local applied, avatarConn
 	local function restoreAvatar()
@@ -9363,7 +9372,6 @@ local Extras = (function()
 		end)
 	end
 
-	-- Doggue device spoofer: queues a hook, then rejoins this server
 	function E.spoof(device)
 		local queue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
 			or (fluxus and fluxus.queue_on_teleport)
@@ -9477,15 +9485,13 @@ ap_mod:create_dropdown({
 	flag = "curve_type_",
 	options = {
 		"Camera",
-		"LocalPlayer",
-		"Normal",
+		"Dot",
 		"Random",
-		"Backwards",
-		"High",
-		"Down",
 		"Left",
 		"Right",
-		"Speed",
+		"Upwards",
+		"Backwards",
+		"Down",
 	},
 	value = "Camera",
 	callback = function(v)
@@ -9634,15 +9640,6 @@ aa_mod:create_checkbox({
 	end,
 })
 
-combat:create_module({
-	title = "Anim Fix",
-	flag = "fl_anim_",
-	description = "doggue parry animation.",
-	section = "right",
-	callback = function(v)
-		Detect.opt.anim = v
-	end,
-})
 
 local death_mod = detect:create_module({
 	title = "Death Slash",
@@ -9916,7 +9913,7 @@ do
 		value = false,
 		callback = function(v)
 			if v and apply then
-				apply:change_state(false) -- acts as a button, never saved as on
+				apply:change_state(false)
 				task.spawn(Extras.spoof, device)
 			end
 		end,
@@ -9966,7 +9963,13 @@ RunService.PreSimulation:Connect(function(dt)
 			tb_busy = false
 		end)
 	end
-	if p.auto_spam_.enabled_ and not Detect.blocked() then pcall(f_as) end
+	if p.auto_spam_.enabled_ and not Detect.blocked() then
+		local _spamBefore = p.local_normal_.parries_
+		pcall(f_as)
+		if p.local_normal_.parries_ > _spamBefore then
+			task.delay(0.03, function() pcall(Detect.anim_spam) end)
+		end
+	end
 	if p.manual_spam_ and not Detect.blocked() then Extras.spam(dt) end
 	if p.auto_ability_.enabled_ then pcall(f_aa) end
 	local phantom, gap = Detect.phantom()

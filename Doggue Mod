@@ -1835,8 +1835,6 @@ function v.create_ui(a)
 				flag = a.flag
 			})
 			local y = n.new("TextButton")
-			p._header = y
-			p._frame = e
 			y.Text = "";
 			y.AutoButtonColor = false;
 			y.BackgroundTransparency = 1;
@@ -2056,7 +2054,6 @@ function v.create_ui(a)
 				b.Parent = y
 			end;
 			local D = n.new("Frame")
-			p._content = D
 			D.Name = Q("98!B9!BD!B2!B8!B7!BC");
 			D.BackgroundTransparency = 1;
 			D.Position = j.new(0, 0, 1, 0)
@@ -2226,6 +2223,13 @@ function v.create_ui(a)
 			if type(a.callback) == "function" then
 				a.callback(d)
 			end;
+			if a.flag == "device_spoof_menu_" then
+				y.Visible = false
+				if not p._state then p:change_state(true) end
+				D.Position = j.new(0, 0, 0, 0)
+				e.Size = j.new(1, -8, 0, p._size + p._multiplier + 16)
+				E()
+			end;
 			if v._config._keybinds[a.flag] then
 				B.Text = v._config._keybinds[a.flag]:gsub("Enum.KeyCode.", "")
 				p:connect_keybind()
@@ -2352,79 +2356,52 @@ function v.create_ui(a)
 				k.TextXAlignment = m.TextXAlignment.Right;
 				k.TextSize = 8;
 				k.Parent = a;
-				local sliderTrack = g
-				local sliderFill = h
-				local sliderValueLabel = k
-				local sliderDragConnection
-				local sliderEndConnection
-				local activeSliderInput
-				local b = {}
-				function b:set_percentage(value)
-					local range = math.max(c.maximum_value - c.minimum_value, 0.000001)
-					local rounded = math.floor(math.clamp(value, c.minimum_value, c.maximum_value) * d + 0.5) / d
-					local ratio = math.clamp((rounded - c.minimum_value) / range, 0, 1)
-					v._config._flags[c.flag] = rounded
-					sliderValueLabel.Text = e(rounded)
-					sliderFill.Size = j.fromOffset(math.max(1, ratio * sliderTrack.Size.X.Offset), sliderTrack.Size.Y.Offset)
-					if type(c.callback) == "function" then
-						c.callback(rounded)
-					end
-				end
-				function b:update_from_x(screenX)
-					local width = math.max(sliderTrack.AbsoluteSize.X, 1)
-					local ratio = math.clamp((screenX - sliderTrack.AbsolutePosition.X) / width, 0, 1)
-					self:set_percentage(c.minimum_value + (c.maximum_value - c.minimum_value) * ratio)
-				end
-				function b:stop_drag()
-					if sliderDragConnection then
-						sliderDragConnection:Disconnect()
-						sliderDragConnection = nil
-					end
-					if sliderEndConnection then
-						sliderEndConnection:Disconnect()
-						sliderEndConnection = nil
-					end
-					activeSliderInput = nil
-					if not c.ignoresaved then
-						w:save(game.GameId, v._config)
-					end
-				end
-				function b:input(input)
-					if input.UserInputType ~= m.UserInputType.MouseButton1 and input.UserInputType ~= m.UserInputType.Touch then
-						return
-					end
-					self:stop_drag()
-					activeSliderInput = input
-					self:update_from_x(input.Position.X)
-					sliderDragConnection = o.InputChanged:Connect(function(changed)
-						if input.UserInputType == m.UserInputType.MouseButton1 then
-							if changed.UserInputType == m.UserInputType.MouseMovement then
-								self:update_from_x(changed.Position.X)
+				local b = {
+					set_percentage = function(a, a)
+						local a = math.floor(math.clamp(a, c.minimum_value, c.maximum_value) * d + 0.5) / d;
+						local b = math.clamp((a - c.minimum_value) / (c.maximum_value - c.minimum_value), 0.02, 1) * g.Size.X.Offset;
+						v._config._flags[c.flag] = a;
+						k.Text = e(a)
+						q:Create(h, TweenInfo.new(0.5, m.EasingStyle.Quint, m.EasingDirection.Out), {
+							Size = j.fromOffset(b, g.Size.Y.Offset)
+						}):Play()
+						c.callback(a)
+					end,
+					update = function(a, screenX)
+						local width = math.max(g.AbsoluteSize.X, 1)
+						local alpha = math.clamp((screenX - g.AbsolutePosition.X) / width, 0, 1)
+						a:set_percentage(c.minimum_value + (c.maximum_value - c.minimum_value) * alpha)
+					end,
+					input = function(a, inputObject)
+						local inputType = inputObject.UserInputType
+						if inputType ~= m.UserInputType.MouseButton1 and inputType ~= m.UserInputType.Touch then return end
+						a:update(inputObject.Position.X)
+						f:disconnect("slider_drag_" .. c.flag)
+						f:disconnect("slider_input_" .. c.flag)
+						f["slider_drag_" .. c.flag] = o.InputChanged:Connect(function(changed)
+							if inputType == m.UserInputType.Touch then
+								if changed == inputObject then a:update(changed.Position.X) end
+							elseif changed.UserInputType == m.UserInputType.MouseMovement then
+								a:update(changed.Position.X)
 							end
-						elseif changed == activeSliderInput then
-							self:update_from_x(changed.Position.X)
-						end
-					end)
-					sliderEndConnection = o.InputEnded:Connect(function(ended)
-						if ended.UserInputType == m.UserInputType.MouseButton1
-							or (ended.UserInputType == m.UserInputType.Touch and ended == activeSliderInput) then
-							self:stop_drag()
-						end
-					end)
-				end
-
+						end)
+						f["slider_input_" .. c.flag] = o.InputEnded:Connect(function(ended)
+							if (inputType == m.UserInputType.Touch and ended == inputObject)
+								or (inputType == m.UserInputType.MouseButton1 and ended.UserInputType == m.UserInputType.MouseButton1) then
+								f:disconnect("slider_drag_" .. c.flag)
+								f:disconnect("slider_input_" .. c.flag)
+								if not c.ignoresaved then w:save(b.GameId, v._config) end
+							end
+						end)
+					end
+				}
 				if v:flag_type(c.flag, "number") and not c.ignoresaved then
 					b:set_percentage(v._config._flags[c.flag])
 				else
 					b:set_percentage(c.value)
 				end;
-				a.Active = true
-				g.Active = true
-				a.InputBegan:Connect(function(input)
-					b:input(input)
-				end)
-				g.InputBegan:Connect(function(input)
-					b:input(input)
+				a.InputBegan:Connect(function(inputObject)
+					b:input(inputObject)
 				end)
 				return b
 			end;
@@ -2612,15 +2589,12 @@ function v.create_ui(a)
 					end;
 					return "high"
 				end;
-				function n.update_from_mouse(screenX)
-					local values = v._config._flags[c.flag];
-					if not values or not l or not screenX then
-						return
-					end;
+				function n.update_from_mouse(a, screenX)
+					local range = v._config._flags[c.flag]
+					if not range or not l then return end
 					local width = math.max(g.AbsoluteSize.X, 1)
 					local value = h + (i - h) * math.clamp((screenX - g.AbsolutePosition.X) / width, 0, 1)
-					local low = values.L;
-					local high = values.H;
+					local low, high = range.L, range.H
 					if l == "low" then
 						n:set_range(math.min(value, high), high, true)
 					elseif l == "high" then
@@ -2632,51 +2606,35 @@ function v.create_ui(a)
 					H = s
 				}
 				n:set_range(r, s, true)
-				local activeInput
-				local function a(which, input)
+				local function a(which, inputObject)
+					local inputType = inputObject.UserInputType
+					if inputType ~= m.UserInputType.MouseButton1 and inputType ~= m.UserInputType.Touch then return end
 					f:disconnect("dsl_drag_" .. c.flag)
 					f:disconnect("dsl_end_" .. c.flag)
-					l = which;
-					activeInput = input
-					n:update_from_mouse(input.Position.X)
+					l = which
+					n:update_from_mouse(inputObject.Position.X)
 					f["dsl_drag_" .. c.flag] = o.InputChanged:Connect(function(changed)
-						if input.UserInputType == m.UserInputType.MouseButton1 then
-							if changed.UserInputType == m.UserInputType.MouseMovement then
-								n:update_from_mouse(changed.Position.X)
-							end
-						elseif changed == activeInput then
+						if inputType == m.UserInputType.Touch then
+							if changed == inputObject then n:update_from_mouse(changed.Position.X) end
+						elseif changed.UserInputType == m.UserInputType.MouseMovement then
 							n:update_from_mouse(changed.Position.X)
 						end
 					end)
 					f["dsl_end_" .. c.flag] = o.InputEnded:Connect(function(ended)
-						if ended.UserInputType ~= m.UserInputType.MouseButton1
-							and not (ended.UserInputType == m.UserInputType.Touch and ended == activeInput) then
-							return
-						end
-						f:disconnect("dsl_drag_" .. c.flag)
-						f:disconnect("dsl_end_" .. c.flag)
-						activeInput = nil
-						l = nil;
-						if not c.ignoresaved then
-							w:save(game.GameId, v._config)
+						if (inputType == m.UserInputType.Touch and ended == inputObject)
+							or (inputType == m.UserInputType.MouseButton1 and ended.UserInputType == m.UserInputType.MouseButton1) then
+							f:disconnect("dsl_drag_" .. c.flag)
+							f:disconnect("dsl_end_" .. c.flag)
+							l = nil
+							if not c.ignoresaved then w:save(b.GameId, v._config) end
 						end
 					end)
 				end;
-				t.InputBegan:Connect(function(b)
-					if b.UserInputType == m.UserInputType.MouseButton1 or b.UserInputType == m.UserInputType.Touch then
-						a("low", b)
-					end
-				end)
-				x.InputBegan:Connect(function(b)
-					if b.UserInputType == m.UserInputType.MouseButton1 or b.UserInputType == m.UserInputType.Touch then
-						a("high", b)
-					end
-				end)
-				g.InputBegan:Connect(function(b)
-					if b.UserInputType ~= m.UserInputType.MouseButton1 and b.UserInputType ~= m.UserInputType.Touch then
-						return
-					end;
-					a(n:pick_which(b.Position.X), b)
+				t.InputBegan:Connect(function(inputObject) a("low", inputObject) end)
+				x.InputBegan:Connect(function(inputObject) a("high", inputObject) end)
+				g.InputBegan:Connect(function(inputObject)
+					if inputObject.UserInputType ~= m.UserInputType.MouseButton1 and inputObject.UserInputType ~= m.UserInputType.Touch then return end
+					a(n:pick_which(inputObject.Position.X), inputObject)
 				end)
 				return n
 			end;
@@ -3763,10 +3721,11 @@ function v.create_ui(a)
 				if a._size == 0 then
 					a._size = 11
 				end;
-				a._size = a._size + (c.full_width and 38 or 20);
+				a._size = a._size + 20;
 				E()
+				local isDeviceApply = c.flag == "device_spoof_apply_"
 				local a = n.new("Frame")
-				a.Size = j.new(0, 207, 0, c.full_width and 34 or 16)
+				a.Size = j.new(0, 207, 0, isDeviceApply and 30 or 16)
 				a.BackgroundTransparency = 1;
 				a.Parent = D;
 				a.LayoutOrder = g;
@@ -3777,25 +3736,26 @@ function v.create_ui(a)
 				local d = n.new("TextButton")
 				d.FontFace = FONT_GOTHAM_SEMIBOLD
 				d.TextSize = 9;
-				d.Size = c.full_width and j.new(1, 0, 0, 34) or j.new(1, - 50, 0, 16)
+				d.Size = isDeviceApply and j.new(1, 0, 0, 30) or j.new(1, - 50, 0, 16)
 				d.BackgroundColor3 = l.CardDeep;
 				d.BackgroundTransparency = 0.38;
 				d.TextColor3 = l.Text;
 				d.Text = "" .. (c.title or "Feature")
 				d.AutoButtonColor = false;
-				d.TextXAlignment = c.full_width and m.TextXAlignment.Center or m.TextXAlignment.Left;
-				if c.full_width then
-					d.TextSize = 11
+				d.TextXAlignment = isDeviceApply and m.TextXAlignment.Center or m.TextXAlignment.Left;
+				d.TextTransparency = 0.05;
+				if isDeviceApply then
+					d.Text = "APPLY"
+					d.BackgroundColor3 = l.AccentDim
 				end
-				d.TextTransparency = 0.12;
 				d.Parent = a;
 				local e = n.new("UICorner")
 				e.CornerRadius = k.new(0, 7)
 				e.Parent = d;
 				local e = n.new("Frame")
-				e.Size = c.full_width and j.new(0, 0, 0, 0) or j.new(0, 45, 0, 16)
+				e.Size = j.new(0, 45, 0, 16)
 				e.BackgroundTransparency = 1;
-				e.Visible = not c.full_width
+				e.Visible = not isDeviceApply
 				e.Parent = a;
 				local g = n.new("UIListLayout")
 				g.Padding = k.new(0.1, 0)
@@ -3837,6 +3797,7 @@ function v.create_ui(a)
 				end;
 				local i = v._config._flags[c.flag].checked;
 				g.Text = v._config._flags[c.flag].BIND == "Unknown" and "..." or v._config._flags[c.flag].BIND;
+				g.Visible = not isDeviceApply
 				local p;
 				if not c.disablecheck then
 					local a = n.new("TextButton")
@@ -9881,7 +9842,7 @@ fury_mod:create_slider({
 	title = "Parry Amount",
 	flag = "fl_fury_amount_",
 	minimum_value = 1,
-	maximum_value = 35,
+	maximum_value = 36,
 	value = 35,
 	decimals = 0,
 	callback = function(v)
@@ -10089,18 +10050,13 @@ do
 		end,
 	})
 	spoof_mod:create_feature({
-		title = "APPLY",
+		title = "Apply + Rejoin",
 		flag = "device_spoof_apply_",
 		disablecheck = true,
-		full_width = true,
 		button_callback = function()
 			task.spawn(Extras.spoof, device)
 		end,
 	})
-	spoof_mod._header.Visible = false
-	spoof_mod:change_state(true)
-	spoof_mod._content.Position = UDim2.new(0, 0, 0, 0)
-	spoof_mod._frame.Size = UDim2.new(1, -8, 0, spoof_mod._size + spoof_mod._multiplier + 20)
 end
 
 local function hook_hl(f)

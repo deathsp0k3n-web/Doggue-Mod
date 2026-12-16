@@ -1,3 +1,48 @@
+-- DOGGUE DRAG: the ONE drag logic. Floating button AND actual UI both call this, nothing else drags.
+-- >1px = drag, tap cancelled, Position = origin + total finger delta, clamped to keep 20px grabbable, any height.
+_G.DoggueDraggable = function(object, onTap, isBlocked, onDragState)
+	local _UIS = game:GetService("UserInputService")
+	local press, startPos, origin, moved
+	local function finish(input)
+		if input ~= press then return end
+		local wasMoved = moved
+		press, startPos, origin, moved = nil, nil, nil, false
+		if onDragState then onDragState(false, wasMoved) end
+		if not wasMoved and onTap then onTap() end
+	end
+	local changedConn = _UIS.InputChanged:Connect(function(changed)
+		if not press or not object.Parent then return end
+		if isBlocked and isBlocked() then return end
+		local isMove = changed.UserInputType == Enum.UserInputType.MouseMovement or changed.UserInputType == Enum.UserInputType.Touch or changed == press
+		if not isMove then return end
+		if changed.UserInputType == Enum.UserInputType.Touch and changed ~= press then return end
+		local delta = changed.Position - startPos
+		if math.abs(delta.X) + math.abs(delta.Y) > 1 then moved = true end
+		if not moved then return end
+		if onDragState then onDragState(true, true) end
+		local gui = object:FindFirstAncestorWhichIsA("ScreenGui")
+		local guiSize = gui and gui.AbsoluteSize or Vector2.new(1920, 1080)
+		local size = object.AbsoluteSize
+		local wantX = origin.X.Offset + delta.X
+		local wantY = origin.Y.Offset + delta.Y
+		local minX = -size.X + 20 - origin.X.Scale * guiSize.X
+		local maxX = guiSize.X - 20 - origin.X.Scale * guiSize.X
+		local minY = -size.Y + 20 - origin.Y.Scale * guiSize.Y
+		local maxY = guiSize.Y - 20 - origin.Y.Scale * guiSize.Y
+		wantX = math.clamp(wantX, math.min(minX, maxX), math.max(minX, maxX))
+		wantY = math.clamp(wantY, math.min(minY, maxY), math.max(minY, maxY))
+		object.Position = UDim2.new(origin.X.Scale, wantX, origin.Y.Scale, wantY)
+	end)
+	local endedConn = _UIS.InputEnded:Connect(finish)
+	local beganConn = object.InputBegan:Connect(function(input)
+		local ty = input.UserInputType
+		if press or (ty ~= Enum.UserInputType.MouseButton1 and ty ~= Enum.UserInputType.Touch) then return end
+		if isBlocked and isBlocked() then return end
+		press, startPos, origin, moved = input, input.Position, object.Position, false
+		if onDragState then onDragState(true, false) end
+	end)
+	return { began = beganConn, changed = changedConn, ended = endedConn }
+end
 local DOGGUE_ICONS = {home='rbxassetid://10723407389',settings='rbxassetid://10734950309',user='rbxassetid://10747373176',users='rbxassetid://10747373426',shield='rbxassetid://10734951847',sword='rbxassetid://10734975486',swords='rbxassetid://10734975692',target='rbxassetid://10734977012',crosshair='rbxassetid://10709818534',eye='rbxassetid://10723346959',['eye-off']='rbxassetid://10723346871',zap='rbxassetid://10723345749',star='rbxassetid://10734966248',heart='rbxassetid://10723406885',activity='rbxassetid://10709752035',box='rbxassetid://10709782497',package='rbxassetid://10734909540',gift='rbxassetid://10723396402',gamepad='rbxassetid://10723395457',['gamepad-2']='rbxassetid://10723395215',joystick='rbxassetid://10723416527',cpu='rbxassetid://10709813383',database='rbxassetid://10709818996',server='rbxassetid://10734949856',wifi='rbxassetid://10747382504',['wifi-off']='rbxassetid://10747382268',bluetooth='rbxassetid://10709776655',globe='rbxassetid://10723404337',map='rbxassetid://10734886202',['map-pin']='rbxassetid://10734886004',navigation='rbxassetid://10734906744',compass='rbxassetid://10709811445',rocket='rbxassetid://10734934585',plane='rbxassetid://10734922971',car='rbxassetid://10709789810',bike='rbxassetid://10709775894',truck='rbxassetid://10747364031',palette='rbxassetid://10734910430',paintbrush='rbxassetid://10734910187',brush='rbxassetid://10709782758',pencil='rbxassetid://10734919691',edit='rbxassetid://10734883598',wand='rbxassetid://10747376565',sparkles='rbxassetid://10734965572',sun='rbxassetid://10734974297',moon='rbxassetid://10734897102',cloud='rbxassetid://10709806740',umbrella='rbxassetid://10747364971',flame='rbxassetid://10723376114',snowflake='rbxassetid://10734964600',droplet='rbxassetid://10723344432',wind='rbxassetid://10747382750',zoomIn='rbxassetid://10747384552',zoomOut='rbxassetid://10747384679',search='rbxassetid://10734943674',filter='rbxassetid://10723375128',sliders='rbxassetid://10734963400',maximize='rbxassetid://10734886735',minimize='rbxassetid://10734895698',volume='rbxassetid://10747376008',['volume-x']='rbxassetid://10747375880',mic='rbxassetid://10734888864',['mic-off']='rbxassetid://10734888646',camera='rbxassetid://10709789686',image='rbxassetid://10723415040',film='rbxassetid://10723374981',video='rbxassetid://10747374938',music='rbxassetid://10734905958',headphones='rbxassetid://10723406165',radio='rbxassetid://10734931596',play='rbxassetid://10734923549',pause='rbxassetid://10734919336',stop='rbxassetid://10734972621',skip='rbxassetid://10734961809',rewind='rbxassetid://10734934347',['repeat']='rbxassetid://10734933966',shuffle='rbxassetid://10734953451',download='rbxassetid://10723344270',upload='rbxassetid://10747366434',save='rbxassetid://10734941499',folder='rbxassetid://10723387563',file='rbxassetid://10723374641',clipboard='rbxassetid://10709799288',copy='rbxassetid://10709812159',trash='rbxassetid://10747362393',archive='rbxassetid://10709762233',inbox='rbxassetid://10723415335',mail='rbxassetid://10734885430',send='rbxassetid://10734943902',message='rbxassetid://10734888228',phone='rbxassetid://10734921524',bell='rbxassetid://10709775704',['bell-off']='rbxassetid://10709775320',calendar='rbxassetid://10709789505',clock='rbxassetid://10709805144',timer='rbxassetid://10734984606',alarm='rbxassetid://10709752630',watch='rbxassetid://10747376722',hourglass='rbxassetid://10723407498',lock='rbxassetid://10723434711',unlock='rbxassetid://10747366027',key='rbxassetid://10723416652',fingerprint='rbxassetid://10723375250',check='rbxassetid://10709790644',x='rbxassetid://10747384394',plus='rbxassetid://10734924532',minus='rbxassetid://10734896206',alert='rbxassetid://10709753149',info='rbxassetid://10723415903',help='rbxassetid://10723406988',ban='rbxassetid://10709798100',power='rbxassetid://10734930466',['power-off']='rbxassetid://10734930257',refresh='rbxassetid://10734933222',rotate='rbxassetid://10734940654',sync='rbxassetid://10734933056',loader='rbxassetid://10723434070',terminal='rbxassetid://10734982144',code='rbxassetid://10709810463',command='rbxassetid://10709811365',keyboard='rbxassetid://10723416765',mouse='rbxassetid://10734898592',monitor='rbxassetid://10734896881',laptop='rbxassetid://10723423881',tablet='rbxassetid://10734976394',smartphone='rbxassetid://10734963940',tv='rbxassetid://10747364593',speaker='rbxassetid://10734965419',printer='rbxassetid://10734930632',scan='rbxassetid://10734942565',battery='rbxassetid://10709774640',lightning='rbxassetid://10709805727',dollar='rbxassetid://10723343958',coins='rbxassetid://10709811110',wallet='rbxassetid://10747376205',cart='rbxassetid://10734952479',bag='rbxassetid://10734952273',tag='rbxassetid://10734976528',percent='rbxassetid://10734919919',trophy='rbxassetid://10747363809',medal='rbxassetid://10734887072',award='rbxassetid://10709769406',crown='rbxassetid://10709818626',gem='rbxassetid://10723396000',diamond='rbxassetid://10709819149',skull='rbxassetid://10734962068',ghost='rbxassetid://10723396107',bot='rbxassetid://10709782230',bug='rbxassetid://10709782845',puzzle='rbxassetid://10734930886',layers='rbxassetid://10723424505',layout='rbxassetid://10723425376',grid='rbxassetid://10723404936',list='rbxassetid://10723433811',menu='rbxassetid://10734887784',sidebar='rbxassetid://10734954301',columns='rbxassetid://10709811261',['table']='rbxassetid://10734976230',form='rbxassetid://10723387841',input='rbxassetid://10734982297',toggle='rbxassetid://10734985040',checkbox='rbxassetid://10709790537',gauge='rbxassetid://10723395708',ruler='rbxassetid://10734941018',scale='rbxassetid://10734941912',magnet='rbxassetid://10723435069',anchor='rbxassetid://10709761530',link='rbxassetid://10723426722',unlink='rbxassetid://10747365771',share='rbxassetid://10734950813',external='rbxassetid://10723346684',move='rbxassetid://10734900011',grab='rbxassetid://10723404472',hand='rbxassetid://10723405649',pointer='rbxassetid://10734929723',cursor='rbxassetid://10734898476',chevronDown='rbxassetid://10709790948',chevronUp='rbxassetid://10709791523',chevronRight='rbxassetid://10709791437',chevronLeft='rbxassetid://10709791281'}
 local UILibrary = (function()
 local a = {}
@@ -1413,41 +1458,11 @@ function v.create_ui(a)
 	a._theme_profile_display = G;
 	a._theme_profile_username = H;
 	a._theme_profile_divider = t;
-	local function g(b)
-		if v._blocking_drag then
-			return
-		end;
-		if b.UserInputType ~= m.UserInputType.MouseButton1 and b.UserInputType ~= m.UserInputType.Touch then
-			return
-		end;
-		a._dragging = true;
-		a._drag_moved = false;
-		a._drag_start = b.Position;
-		a._container_position = r.Position;
-	end;
-	local function t(b)
-		if not a._dragging or v._blocking_drag then
-			return
-		end;
-		if b.UserInputType ~= m.UserInputType.MouseMovement and b.UserInputType ~= m.UserInputType.Touch then
-			return
-		end;
-		local d = b.Position - a._drag_start;
-		if math.abs(d.X) + math.abs(d.Y) > 1 then
-			a._drag_moved = true
-		end;
-		if a._drag_moved then
-			r.Position = j.new(a._container_position.X.Scale, a._container_position.X.Offset + d.X, a._container_position.Y.Scale, a._container_position.Y.Offset + d.Y)
-		end
-	end;
-	local function u(b)
-		if a._dragging then
-			a._dragging = false
-		end
-	end;
-	f.container_input_began = r.InputBegan:Connect(g)
-	f.input_changed = o.InputChanged:Connect(t)
-	f.container_input_ended = o.InputEnded:Connect(u)
+	-- ACTUAL UI USES THE FLOATING BUTTON LOGIC: same _G.DoggueDraggable, no separate drag code
+	local _dragConns = _G.DoggueDraggable(r, nil, function() return v._blocking_drag end, function(dragging, moved) a._dragging = dragging; a._drag_moved = moved end)
+	f.container_input_began = _dragConns.began
+	f.input_changed = _dragConns.changed
+	f.container_input_ended = _dragConns.ended
 	a:removed(function()
 		a._ui = nil;
 		f:disconnect_all()
@@ -4838,57 +4853,195 @@ end,
 			local function reset()
 				spam.clash_count_=0;
 				spam.last_return_=0;
+				spam.spam_active_=false;
+			end;
+			-- HOOK ParrySuccess ONCE: ParrySuccessAll (RemoteEvent) + ParrySuccessClient (Bindable/Remote).
+			-- This is ground truth: server says someone actually parried. Highlight/target
+			-- only says the ball is coming at someone, it is NOT a clash.
+			if not spam.ps_hooked_ then
+				spam.ps_hooked_=true;
+				task.spawn(function()
+					local RS=game:GetService("ReplicatedStorage");
+					local remotes=RS:WaitForChild("Remotes", 10);
+					if not remotes then return end;
+					local function whoOf(v)
+						-- STRICT: only a real player/model in Alive counts. Old code took ANY
+						-- string/Instance, so a sword/effect name became a fake "parrier" and
+						-- the real player never matched, so history was garbage/empty.
+						local alive=workspace:FindFirstChild("Alive");
+						if typeof(v)=="Instance" then
+							if v:IsA("Player") then return v.Name end;
+							if alive and alive:FindFirstChild(v.Name) then return v.Name end;
+							return nil;
+						end;
+						if type(v)=="string" then
+							if alive and alive:FindFirstChild(v) then return v end;
+							return nil;
+						end;
+						if type(v)=="table" then
+							local c=v.Character or v.character;
+							if typeof(c)=="Instance" and alive and alive:FindFirstChild(c.Name) then return c.Name end;
+						end;
+						return nil;
+					end;
+					local function record(...)
+						local who=nil;
+						local packed=table.pack(...);
+						-- PatchParrySuccess shows i[4] is the player. Check it first, before
+						-- any string/Instance that could be a sword/effect.
+						who=whoOf(packed[4]);
+						if not who then for _,a in ipairs(packed) do who=whoOf(a); if who then break end end end;
+						if not who then return end;
+						local now=tick();
+						table.insert(spam.ps_history_, {who=who, t=now});
+						-- keep last 8 only, drop older than 2s
+						while #spam.ps_history_>8 do table.remove(spam.ps_history_, 1) end;
+						while #spam.ps_history_>0 and now-spam.ps_history_[1].t>2 do table.remove(spam.ps_history_, 1) end;
+					end;
+					pcall(function() remotes:WaitForChild("ParrySuccessAll", 5).OnClientEvent:Connect(record) end);
+					pcall(function()
+						local c=remotes:WaitForChild("ParrySuccessClient", 5);
+						if c then (c:IsA("BindableEvent") and c.Event or c.OnClientEvent):Connect(record) end;
+					end);
+				end);
 			end;
 			local alive=p.services_.alive_;
 			local character=p.services_.players_.LocalPlayer.Character;
 			local root=character and character:FindFirstChild("HumanoidRootPart");
 			local ball=p.get_ball_actual();
+			local me=p.services_.name_;
 			if not root or character.Parent~=alive or not ball or not ball:FindFirstChild("zoomies") then
-				reset();
+				reset(); spam.spam_active_=false;
 				spam.partner_=nil;
-				spam.was_targeted_=false;
 				return;
 			end;
-			local targeted=character:FindFirstChild("Highlight")~=nil;
-			local returned=targeted and not spam.was_targeted_;
-			spam.was_targeted_=targeted;
-			if not targeted then
-				for _,other in ipairs(alive:GetChildren()) do
-					if other~=character and other:FindFirstChild("Highlight") then
-						if other~=spam.partner_ then
-							reset();
-							spam.partner_=other;
-						end;
-						break;
+			-- TARGET FLIPS: who the ball was just aimed at. This is the STARTER signal.
+			-- ParrySuccess alone can't start a clash (no successes yet if autospam is
+			-- the one supposed to parry), so target flips let the first exchange begin.
+			local curTarget=ball:GetAttribute("target");
+			if type(curTarget)~="string" then curTarget=nil end;
+			if not curTarget and character:FindFirstChild("Highlight") then curTarget=me end;
+			if curTarget and curTarget~=spam.last_target_ then
+				spam.last_target_=curTarget;
+				table.insert(spam.target_history_, {who=curTarget, t=tick()});
+				while #spam.target_history_>8 do table.remove(spam.target_history_, 1) end;
+			elseif not curTarget then spam.last_target_=nil end;
+			-- AUTOSPAM GATE (hard, latch does NOT bypass this):
+			-- 1) CLASH READ: ball must actually threaten ME right now.
+			--    target == me OR Highlight on me. Ball aimed at partner / a third
+			--    player / nobody = no spam, even if a clash was latched before.
+			-- 2) NO CURVES: if clash read says the ball is curving, do NOT spam.
+			--    Spamming into a curve = perfect-parry timing on a bent ball = miss.
+			--    Wait for the curve to resolve / ball to come straight at me.
+			local _isThreat = (ball:GetAttribute("target") == me) or (character:FindFirstChild("Highlight") ~= nil);
+			if not _isThreat then spam.spam_active_ = false; return end;
+			if p.get_curve_actual(ball) then spam.spam_active_ = false; return end;
+			-- PARTNER: someone who actually parried in the recent ParrySuccess history,
+			-- and is still alive. NOT "anyone nearby with a Highlight".
+			local partner=nil;
+			for i=#spam.ps_history_, 1, -1 do
+				local h=spam.ps_history_[i];
+				if h.who~=me and tick()-h.t<=2 then
+					local m=alive:FindFirstChild(h.who);
+					if m then partner=m; break end;
+				end;
+			end;
+			if not partner then -- no successes yet: partner = last person ball was aimed at before me
+				for i=#spam.target_history_, 1, -1 do
+					local h=spam.target_history_[i];
+					if h.who~=me and tick()-h.t<=2 then
+						local m=alive:FindFirstChild(h.who);
+						if m then partner=m; break end;
 					end;
 				end;
 			end;
-			local partner=spam.partner_;
-			local partner_root=partner and partner.Parent==alive and partner:FindFirstChild("HumanoidRootPart");
-			if not partner_root or (partner_root.Position-root.Position).Magnitude>spam.clash_range_ then
-				reset();
-				return;
+			if partner~=spam.partner_ then
+				spam.partner_=partner;
+				if not partner then reset() end;
 			end;
-			local now=tick();
-			if returned then
-				if now-spam.last_return_<=spam.clash_gap_ then
-					spam.clash_count_+=1;
-				else
-					spam.clash_count_=1;
+			if not partner then spam.spam_active_=false; return end;
+			local partner_root=partner:FindFirstChild("HumanoidRootPart");
+			if not partner_root then return end;
+			-- NEAR-BUT-NOT-CLASHING FIX: partner distance uses RAW clash_range_, no lagBonus.
+			-- Lag inflating this to 25+25=50 studs is exactly why it spammed next to people
+			-- who were not in a clash with you.
+			local partnerDist=(partner_root.Position-root.Position).Magnitude;
+			if partnerDist>spam.clash_range_ then reset(); spam.spam_active_=false; return end;
+			-- CLASH COUNT: alternating events me <-> partner, each gap <= clash_gap_ (+ ping comp).
+			-- Take the BEST of both signals: ParrySuccess (proof) OR target flips (starter).
+			-- Target flips alone are what let the FIRST clash start; ParrySuccess takes over after.
+			local function altCount(hist)
+				-- COMPRESS consecutive duplicates: spamming gives you 2 successes in a
+				-- row (you, you, partner). Old code broke on the 2nd you -> count reset
+				-- to 1 -> spam stopped mid-rally -> reactivated when partner parried.
+				-- Now duplicates collapse into one turn.
+				local c, lw, lt = 0, nil, nil;
+				for i=#hist, 1, -1 do
+					local h=hist[i];
+					if h.who~=me and h.who~=partner.Name then break end;
+					if lt and (lt-h.t)>spam.clash_gap_ + p.ping_comp_delay_() then break end;
+					if lw and h.who==lw then lt=h.t; -- same turn, skip, keep scanning
+					else c+=1; lw=h.who; lt=h.t; end;
 				end;
-				spam.last_return_=now;
+				return c, lt;
 			end;
-			if now-spam.last_return_>spam.clash_gap_ then
-				spam.clash_count_=0;
-				return;
+			local psCount, psT = altCount(spam.ps_history_);
+			local tgCount, tgT = altCount(spam.target_history_);
+			local count, lastPartnerT = psCount, psT;
+			if tgCount>count then count=tgCount; lastPartnerT=tgT end;
+			spam.clash_count_=count;
+			if count>0 then spam.last_return_=lastPartnerT or lastT end;
+			-- LATCH: once a real clash is confirmed, STAY spamming until the rally ends.
+			-- Old code re-checked count>=threshold EVERY frame, so any 1-frame gap
+			-- (target not flipped yet, success not arrived yet, you spammed twice)
+			-- killed it mid-spam, then it reactivated on the next exchange. That flicker is the bug.
+			-- Now: enter when count>=threshold, exit only when rally is actually over (below).
+			local now2=tick();
+			-- FASTER ENTRY: if ball is already threatening me, 2 exchanges prove the clash.
+			-- Waiting for the full slider threshold (default 3) wasted the first return.
+			if count>=spam.parries_spam_ or (count>=2 and (ball:GetAttribute("target")==me or character:FindFirstChild("Highlight")~=nil)) then spam.spam_active_=true; spam.spam_last_exchange_=now2 end;
+			if spam.spam_active_ then
+				-- stay active if ANY exchange happened recently (longer window than entry gap)
+				if now2-spam.spam_last_exchange_<=math.max(1.2, spam.clash_gap_*2 + p.ping_comp_delay_()) then
+					count=spam.parries_spam_; -- treat as still qualified, don't re-gate
+				else spam.spam_active_=false end;
 			end;
-			if spam.clash_count_<spam.parries_spam_ then
-				return;
+			if count<spam.parries_spam_ then return end; -- not enough real exchanges yet
+			-- MID FIX: ball must actually be IN the rally between you two, not just near.
+			-- Ball between us (closer to the midpoint than to either end is ideal, allow some slack),
+			-- heading toward me or partner, and arriving soon. Heading away from both = no spam.
+			local vel=ball.zoomies.VectorVelocity;
+			local speed=vel.Magnitude;
+			local ballPos=ball.Position;
+			local toMe=(root.Position-ballPos);
+			local distMe=toMe.Magnitude;
+			local toPartner=(partner_root.Position-ballPos);
+			local distPartner=toPartner.Magnitude;
+			local mid=(root.Position+partner_root.Position)/2;
+			local distMid=(ballPos-mid).Magnitude;
+			-- ball must be roughly between us: within partnerDist of midpoint (not off to the side / at a third player)
+			if distMid>partnerDist and not spam.spam_active_ then spam.spam_active_=false; return end; -- latched: skip, latch timeout is the grace
+			local headingMe, headingPartner = false, false;
+			if speed>1 then
+				headingMe=vel.Unit:Dot(toMe.Unit)>0.2;
+				headingPartner=vel.Unit:Dot(toPartner.Unit)>0.2;
 			end;
-			local distance=(ball.Position-root.Position).Magnitude;
-			local range=17+ball.zoomies.VectorVelocity.Magnitude/250*spam.multiplier_spam_-distance/2000+ball.zoomies.VectorVelocity.Magnitude*math.min(p.get_ping_()/1000,0.3)*0.5; -- ping comp baked into autospam
-			if distance<=math.min(range,spam.clash_range_) then
-				p.parry_function_();
+			local targeted=character:FindFirstChild("Highlight")~=nil or ball:GetAttribute("target")==me;
+			local targetedPartner=partner:FindFirstChild("Highlight")~=nil or ball:GetAttribute("target")==partner.Name;
+			if speed>1 and not headingMe and not headingPartner and not targeted and not targetedPartner and not spam.spam_active_ then spam.spam_active_=false; return end; -- latched: skip
+			-- MID timing: time for ball to reach me. Spam only in the mid window where a
+			-- parry can actually connect: arriving within (0.45s + ping comp), or already on me.
+			-- Too far / too slow = wait, don't burn parries. This is the "mid could be better" part.
+			local timeToMe = speed>1 and (distMe/speed) or 0;
+			local _pingSec=math.min(p.get_ping_()/1000, 0.8);
+			local lagBonus=math.min(speed*_pingSec*3 + p.get_ping_()*0.2, 25);
+			if not targeted and timeToMe>0.75 + p.ping_comp_delay_() and not spam.spam_active_ then return end; -- latched: skip (was 0.45: started too late)
+			local range=math.min(24+speed/180*spam.multiplier_spam_-distMe/1000+lagBonus, 45);
+			if distMe<=math.min(range, spam.clash_range_ + math.min(lagBonus, 20)) then
+				-- re-check curve at fire time: ball may have started curving since gate
+				if not p.get_curve_actual(ball) then
+					for _=1,3 do if p.parry_function_straight_ then p.parry_function_straight_() else p.parry_function_() end; end; -- BURST x3/frame, was x1
+				end;
 			end;
 		end;
 	end;
@@ -8323,6 +8476,15 @@ local p = {
 		last_return_ = 0,
 		was_targeted_ = false,
 		partner_ = nil,
+		-- ParrySuccess readings: real clash proof, not Highlight guessing.
+		-- ps_history_ = { {who="name", t=tick()}, ... } newest last, capped.
+		ps_history_ = {},
+		target_history_ = {},
+		spam_active_ = false,
+		spam_last_exchange_ = 0,
+		spam_grace_until_ = 0,
+		last_target_ = nil,
+		ps_hooked_ = false,
 	},
 	tigger_bot_ap_ = {
 		enabled_ = false,
@@ -8577,6 +8739,37 @@ function p.parry_function_()
 	if p.auto_parry_.type_parry_ == "RemoteEvent" then
 		local c = p.get_curve_type()
 		if _fireNewParry(0.5, c[1], c[2], c[3], false) then return end
+	end
+	pcall(function()
+		local k = Enum.KeyCode.F
+		local ok, txt = pcall(function()
+			return lp.PlayerGui.Hotbar.Block.HotkeyFrame.F.Text
+		end)
+		if ok and type(txt) == "string" and Enum.KeyCode[txt] then
+			k = Enum.KeyCode[txt]
+		end
+		VIM:SendKeyEvent(true, k, false, game)
+		VIM:SendKeyEvent(false, k, false, game)
+	end)
+end
+
+-- STRAIGHT parry for spam only: NO curve. Spam used parry_function_() which
+-- applied the selected Curve Type (Backwards/Upwards/Left/Right/Random), so
+-- every spam parry curved the ball away / into perfect-parry misses.
+-- This fires with raw camera CFrame + current targets/aim, never a rotated CF.
+-- Normal auto-parry (Doggue.step) still uses parry_function_() + your curve setting.
+function p.parry_function_straight_()
+	p.local_normal_.parries_ += 1
+	if p.auto_parry_.type_parry_ == "RemoteEvent" then
+		local cam = workspace.CurrentCamera
+		local baseCF = cam and cam.CFrame or CFrame.new()
+		local targets, aim = {}, { UIS:GetMouseLocation().X, UIS:GetMouseLocation().Y }
+		if _getLookTarget then
+			local ok, _, tg, am = pcall(_getLookTarget)
+			if ok and type(tg) == "table" then targets = tg end
+			if ok and type(am) == "table" then aim = am end
+		end
+		if _fireNewParry(0.5, baseCF, targets, aim, false) then return end
 	end
 	pcall(function()
 		local k = Enum.KeyCode.F
@@ -12353,46 +12546,12 @@ local Extras = (function()
 		c.Parent = object
 	end
 	local function draggable(object, onTap)
-		local press, start, origin, absoluteOrigin, moved
-		local changedConn, endedConn
-		local function finish(input)
-			if input ~= press then return end
-			local wasMoved = moved
-			press, start, origin, absoluteOrigin, moved = nil, nil, nil, nil, false
-			if changedConn then changedConn:Disconnect(); changedConn = nil end
-			if endedConn then endedConn:Disconnect(); endedConn = nil end
-			if not wasMoved and onTap then onTap() end
-		end
-		object.InputBegan:Connect(function(input)
-			local inputType = input.UserInputType
-			if press or (inputType ~= Enum.UserInputType.MouseButton1 and inputType ~= Enum.UserInputType.Touch) then return end
-			press, start, origin, absoluteOrigin, moved = input, input.Position, object.Position, object.AbsolutePosition, false
-			changedConn = UIS.InputChanged:Connect(function(changed)
-				local same = changed == press
-					or (press and press.UserInputType == Enum.UserInputType.MouseButton1
-						and changed.UserInputType == Enum.UserInputType.MouseMovement)
-				if not same or not object.Parent then return end
-				local delta = changed.Position - start
-				if math.abs(delta.X) + math.abs(delta.Y) > 1 then moved = true end
-				if moved then
-					local camera = workspace.CurrentCamera
-					local viewport = camera and camera.ViewportSize or Vector2.new(1920, 1080)
-					local size = object.AbsoluteSize
-					local initialAbsolute = absoluteOrigin
-					local desiredX = math.clamp(initialAbsolute.X + delta.X, 0, math.max(0, viewport.X - size.X))
-					local desiredY = math.clamp(initialAbsolute.Y + delta.Y, 0, math.max(0, viewport.Y - size.Y))
-					local x = origin.X.Offset + desiredX - initialAbsolute.X
-					local y = origin.Y.Offset + desiredY - initialAbsolute.Y
-					object.Position = UDim2.new(origin.X.Scale, x, origin.Y.Scale, y)
-				end
-			end)
-			endedConn = UIS.InputEnded:Connect(finish)
-		end)
+		_G.DoggueDraggable(object, onTap)
 	end
-
 	local E = {}
 
 	local buttonGui = screen("DoggueManualButton")
+	buttonGui.IgnoreGuiInset = true -- lets the floating button reach the very top of the screen
 	local button = Instance.new("TextButton")
 	button.AutoButtonColor = false
 	button.Size = UDim2.fromOffset(116, 38)
@@ -12431,18 +12590,19 @@ local Extras = (function()
 		E.refresh_manual_button()
 	end
 
-	local MANUAL = { RATE = 360, MAX_PER_FRAME = 8 }
+	local MANUAL = { RATE = 180, MAX_PER_FRAME = 3 } -- was 360/8: 8 remote fires per frame = lag
 	local carry = 0
+local _lastSpamCall = 0
 	function E.spam(dt)
-		-- extreme ping comp for spam too: bank extra parries proportional to compensated ping
+		if os.clock() - _lastSpamCall < 0.01 then return end -- dedupe: manual + phantom called it twice in the same frame
+		_lastSpamCall = os.clock()
 		local effDt = math.min(dt, 1 / 15)
 		effDt = effDt + math.min(p.get_ping_() / 1000, 0.3) * 0.75
 		carry = math.min(carry + effDt * MANUAL.RATE, MANUAL.MAX_PER_FRAME)
 		local n = math.floor(carry)
 		carry -= n
-		for _ = 1, n do p.parry_function_() end
+		for _ = 1, n do if p.parry_function_straight_ then p.parry_function_straight_() else p.parry_function_() end end -- straight: spam must never apply Curve Type
 	end
-
 	local trailConns, trailParts = {}, {}
 	local function attachTrail(ball)
 		if not ball:IsA("BasePart") or ball:FindFirstChild("DoggueBallTrail") then return end
@@ -13297,6 +13457,9 @@ if p.services_.balls_ then
 		p.auto_spam_.clash_count_ = 0
 		p.auto_spam_.last_return_ = 0
 		p.auto_spam_.partner_ = nil
+		p.auto_spam_.ps_history_ = {}
+		p.auto_spam_.target_history_ = {}
+		p.auto_spam_.last_target_ = nil
 		p.auto_parry_.parried_ = false
 		p.tigger_bot_ap_.parried_tigger_ = false
 	end)
@@ -13329,15 +13492,15 @@ RunService.PreSimulation:Connect(function(dt)
 			task.delay(0.03, function() pcall(Detect.anim_spam) end)
 		end
 	end
-	if p.manual_spam_ and not Detect.blocked() then Extras.spam(dt) end
+	if p.manual_spam_ and not Detect.blocked() then pcall(Extras.spam, dt) end
 	if p.auto_ability_.enabled_ then pcall(f_aa) end
 	local phantom, gap = Detect.phantom()
 	if phantom and not Detect.blocked() then
 		if phantom.kind == "Flash" then
-			if gap <= 18 then Extras.spam(dt) end
+			if gap <= 18 then pcall(Extras.spam, dt) end
 		else
 			local ball = p.get_ball_actual()
-			if ball and gap <= opt.phantom_spam and Detect.released(ball) then Extras.spam(dt) end
+			if ball and gap <= opt.phantom_spam and Detect.released(ball) then pcall(Extras.spam, dt) end
 		end
 	end
 	local parries = p.local_normal_.parries_

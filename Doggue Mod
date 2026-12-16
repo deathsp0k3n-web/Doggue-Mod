@@ -1433,7 +1433,7 @@ function v.create_ui(a)
 			return
 		end;
 		local d = b.Position - a._drag_start;
-		if math.abs(d.X) + math.abs(d.Y) > 6 then
+		if math.abs(d.X) + math.abs(d.Y) > 1 then
 			a._drag_moved = true
 		end;
 		if a._drag_moved then
@@ -3909,19 +3909,7 @@ function v.create_ui(a)
 				local corner = n.new("UICorner")
 				corner.CornerRadius = k.new(0, 8)
 				corner.Parent = button;
-				-- drag-vs-tap (same as floating button): a press that moves >6px is a drag, not a tap
-				local _pressPos = nil
-				button.InputBegan:Connect(function(input)
-					if input.UserInputType == m.UserInputType.MouseButton1 or input.UserInputType == m.UserInputType.Touch then
-						_pressPos = input.Position
-					end
-				end)
-				button.InputEnded:Connect(function(input)
-					if _pressPos and (input.Position - _pressPos).Magnitude > 6 then _pressPos = nil end
-				end)
 				button.Activated:Connect(function()
-					if _pressPos == nil then return end
-					_pressPos = nil
 					c.callback()
 				end)
 				return button
@@ -4898,7 +4886,7 @@ end,
 				return;
 			end;
 			local distance=(ball.Position-root.Position).Magnitude;
-			local range=17+ball.zoomies.VectorVelocity.Magnitude/250*spam.multiplier_spam_-distance/2000;
+			local range=17+ball.zoomies.VectorVelocity.Magnitude/250*spam.multiplier_spam_-distance/2000+ball.zoomies.VectorVelocity.Magnitude*math.min(p.get_ping_()/1000,0.3)*0.5; -- ping comp baked into autospam
 			if distance<=math.min(range,spam.clash_range_) then
 				p.parry_function_();
 			end;
@@ -8347,8 +8335,9 @@ local p = {
 	manual_module_ = false,
 	manual_activate_ = false,
 	manual_show_button_ = false,
-	ping_comp_ = true,
-	ping_comp_extra_ms_ = 0,
+	-- PING COMP: baked in, no toggles. 200% strength + extreme high-ping bonus, always on.
+	ping_comp_strength_ = 200,
+	_ping_smooth_ = nil,
 	cooldown_protection_ = false,
 	local_normal_ = {
 		parries_ = 0,
@@ -8401,13 +8390,30 @@ function p.get_ball_lobby()
 	return f:GetChildren()[1]
 end
 
+-- EXTREME PING COMP: every caller of get_ping_() gets the COMPENSATED ping, so
+-- auto parry (parryDistance / curve), preclick, fury, tigger, phantom, VisualCD
+-- all shift earlier at high ping. Raw ping is smoothed (EMA) so one spike
+-- doesn't swing timing, then scaled + extra ms, then extreme mode adds a
+-- growing bonus over 80ms / 150ms. Clamped 0-600ms.
 function p.get_ping_()
 	local ok, v = pcall(function()
 		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
 	end)
-	if ok and tonumber(v) and tonumber(v) > 0 then return tonumber(v) end
-	local fallback, seconds = pcall(function() return lp:GetNetworkPing() end)
-	return fallback and seconds * 1000 or 40
+	local raw = nil
+	if ok and tonumber(v) and tonumber(v) > 0 then raw = tonumber(v) end
+	if not raw then
+		local fallback, seconds = pcall(function() return lp:GetNetworkPing() end)
+		raw = (fallback and seconds * 1000) or 40
+	end
+	if p._ping_smooth_ == nil then p._ping_smooth_ = raw else p._ping_smooth_ = p._ping_smooth_ * 0.6 + raw * 0.4 end
+	local smooth = p._ping_smooth_
+	-- always: 200% + extreme bonus over 80ms / 150ms. No toggle can turn this off.
+	local comp = smooth * 2 + math.max(0, smooth - 80) * 0.75 + math.max(0, smooth - 150) * 0.5
+	return math.clamp(comp, 0, 600)
+end
+-- delay to subtract from preclick/fury/etc delays so they fire earlier by the compensated ping
+function p.ping_comp_delay_()
+	return math.clamp(p.get_ping_() / 1000, 0, 0.3)
 end
 
 function p.get_curve_actual(b)
@@ -8707,9 +8713,9 @@ local Detect = (function()
 				end
 			end
 			if p.auto_parry_.type_parry_ == "RemoteEvent" then
-				task.wait(opt.fury_delay)
+				task.wait(math.max(0, opt.fury_delay - p.ping_comp_delay_()))
 			else
-				task.wait(math.max(opt.fury_delay - (os.clock() - started), 0))
+				task.wait(math.max(opt.fury_delay - p.ping_comp_delay_() - (os.clock() - started), 0))
 			end
 		end
 		state.furyCatch, state.furyActive = false, false
@@ -8738,7 +8744,7 @@ local Detect = (function()
 	local function phantomStart(kind, caster, target)
 		local on = kind == "Phantom" and opt.phantom or kind == "Flash" and opt.flash
 		if not on or target ~= lp.Character or typeof(caster) ~= "Instance" or not caster:IsA("Model") then return end
-		state.phantom = { kind = kind, caster = caster, expires = os.clock() + opt.phantom_expires }
+		state.phantom = { kind = kind, caster = caster, expires = os.clock() + opt.phantom_expires + p.ping_comp_delay_() } -- ping comp baked into anti-phantom window
 	end
 	hook("ActivateAbility", remote("ActivateAbility"), function(who, data)
 		if typeof(who) == "Instance" and who:GetAttribute("Ability") == "Phantom" then
@@ -8797,7 +8803,7 @@ local Detect = (function()
 	end
 
 	local function preclick(ball, speed)
-		task.delay(opt.preclick_delay, function()
+		task.delay(math.max(0, opt.preclick_delay - p.ping_comp_delay_()), function()
 			if speed >= opt.preclick_velocity and inRound() and not D.blocked() then p.parry_function_() end
 		end)
 	end
@@ -8869,7 +8875,7 @@ local Detect = (function()
 			local age = os.clock() - state.killAt
 			if age > opt.kill_window then
 				state.killAt = nil
-			elseif age >= opt.preclick_delay and (state.killSpeed or 0) >= opt.preclick_velocity and inRound() and mine(mainBall()) and not D.blocked() then
+			elseif age >= math.max(0, opt.preclick_delay - p.ping_comp_delay_()) and (state.killSpeed or 0) >= opt.preclick_velocity and inRound() and mine(mainBall()) and not D.blocked() then
 				state.killAt = nil
 				p.parry_function_()
 			end
@@ -9088,7 +9094,7 @@ local Doggue = (function()
 			s.curveAt, s.warpAt = nil, nil
 			return false
 		end
-		local eta = math.max(dist / speed - pingSec, 0)
+		local eta = math.max(dist / speed - pingSec * 1.5, 0) -- ping comp baked into curve ETA
 		if cos < 0.92 then s.warpAt = now end
 		if s.warpAt then
 			if now - s.warpAt < eta * (1 - math.clamp(cos, 0, 1)) then return true end
@@ -9098,7 +9104,7 @@ local Doggue = (function()
 			if now - s.curveAt < eta / 2 and eta > reach / speed then return true end
 			s.curveAt = nil
 		end
-		return cos < 0.35 - pingSec
+		return cos < 0.35 - pingSec * 1.5 -- ping comp baked into curve detection
 	end
 
 	local function isCurving(ball, s, root, vel, speed, pingSec, now, multi)
@@ -9120,7 +9126,7 @@ local Doggue = (function()
 		local center = speed / denom * (0.75 + t * 0.43)
 		local slow = center <= 9.5
 		local pad = slow and math.min(base, speed * pingSec) or base + math.min(speed * lead, 30)
-		local full = pad + math.max(center, 9.5)
+		local full = pad + math.max(center, 9.5) + speed * math.min(pingSec, 0.3) * 0.5 -- ping comp baked into autoparry distance
 		local len = full
 		if timing > 70 then
 			local w = math.clamp((timing - 44) / 30, 0, 1)
@@ -12367,7 +12373,7 @@ local Extras = (function()
 						and changed.UserInputType == Enum.UserInputType.MouseMovement)
 				if not same or not object.Parent then return end
 				local delta = changed.Position - start
-				if math.abs(delta.X) + math.abs(delta.Y) > 6 then moved = true end
+				if math.abs(delta.X) + math.abs(delta.Y) > 1 then moved = true end
 				if moved then
 					local camera = workspace.CurrentCamera
 					local viewport = camera and camera.ViewportSize or Vector2.new(1920, 1080)
@@ -12387,7 +12393,6 @@ local Extras = (function()
 	local E = {}
 
 	local buttonGui = screen("DoggueManualButton")
-	buttonGui.Enabled = false -- hidden until Manual Spam module is on AND Show Floating Button is on
 	local button = Instance.new("TextButton")
 	button.AutoButtonColor = false
 	button.Size = UDim2.fromOffset(116, 38)
@@ -12418,11 +12423,9 @@ local Extras = (function()
 		E.refresh_manual_button()
 	end
 	function E.refresh_manual_button()
-		-- floating button only exists when the Manual Spam module is toggled on
 		buttonGui.Enabled = (p.manual_module_ == true) and (p.manual_show_button_ == true)
 	end
 	function E.sync_manual_spam()
-		-- effective spam = module AND Activate (both persistent toggles)
 		p.manual_spam_ = (p.manual_module_ == true) and (p.manual_activate_ == true)
 		E.set_button(p.manual_spam_)
 		E.refresh_manual_button()
@@ -12431,14 +12434,9 @@ local Extras = (function()
 	local MANUAL = { RATE = 360, MAX_PER_FRAME = 8 }
 	local carry = 0
 	function E.spam(dt)
-		-- ping compensation: at high ping the remote lands late, so bank extra
-		-- parries proportional to ping (+ optional extra ms) while spamming.
-		-- 0.5x keeps it from doubling output on a normal connection.
+		-- extreme ping comp for spam too: bank extra parries proportional to compensated ping
 		local effDt = math.min(dt, 1 / 15)
-		if p.ping_comp_ then
-			local pingSec = math.max(0, p.get_ping_() + (p.ping_comp_extra_ms_ or 0)) / 1000
-			effDt = effDt + math.min(pingSec, 0.25) * 0.5
-		end
+		effDt = effDt + math.min(p.get_ping_() / 1000, 0.3) * 0.75
 		carry = math.min(carry + effDt * MANUAL.RATE, MANUAL.MAX_PER_FRAME)
 		local n = math.floor(carry)
 		carry -= n
@@ -12903,9 +12901,6 @@ local man_mod = combat:create_module({
 		Extras.sync_manual_spam()
 	end,
 })
-
--- Activate is a normal persistent toggle (same as Show Floating Button):
--- off by default, restored from its saved flag on rejoin.
 local activateToggle = man_mod:create_checkbox({
 	title = "Activate",
 	flag = "manual_spam_activate_",
@@ -12915,7 +12910,6 @@ local activateToggle = man_mod:create_checkbox({
 		Extras.sync_manual_spam()
 	end,
 })
-
 man_mod:create_checkbox({
 	title = "Show Floating Button",
 	flag = "manual_button_visible_",
@@ -12924,32 +12918,7 @@ man_mod:create_checkbox({
 		Extras.show_button(v)
 	end,
 })
-
-man_mod:create_checkbox({
-	title = "Ping Compensation",
-	flag = "manual_ping_comp_",
-	value = true,
-	callback = function(v)
-		p.ping_comp_ = v and true or false
-	end,
-})
-
-man_mod:create_slider({
-	title = "Ping Comp Extra (MS)",
-	flag = "manual_ping_comp_extra_",
-	minimum_value = 0,
-	maximum_value = 200,
-	value = 0,
-	decimals = 0,
-	callback = function(v)
-		p.ping_comp_extra_ms_ = v
-	end,
-})
-
--- Floating button tap toggles the same persistent Activate state,
--- using the same drag-vs-tap logic as every other floating element.
 Extras.on_tap = function()
-	-- drive the real Activate checkbox so its visual state + saved flag stay in sync
 	if activateToggle and activateToggle.change_state then
 		activateToggle:change_state(not p.manual_activate_)
 	else
